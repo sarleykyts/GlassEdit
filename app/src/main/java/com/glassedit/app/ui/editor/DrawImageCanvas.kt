@@ -42,7 +42,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.glassedit.app.processing.utility.FreehandDrawStroke
 import com.glassedit.app.ui.glass.GlassChip
-import com.glassedit.app.ui.glass.ScrollablePillRow
+import com.glassedit.app.ui.ScrollablePillRow
 import com.glassedit.util.GeometryMath
 
 /**

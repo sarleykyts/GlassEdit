@@ -3006,7 +3006,7 @@ fun GlassEditAppRoot(
 }
 
 @Composable
-private fun ScrollablePillRow(
+internal fun ScrollablePillRow(
     content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
 ) {
     Row(
