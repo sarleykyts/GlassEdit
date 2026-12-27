@@ -180,7 +180,7 @@ class AndroidOutputPathProvider(
             .replace("\", "_")
             .replace("/", "_")
             .replace("..", "_")
-            .replace(Regex("[\x00-\x1F\x7F:*?\"<>|]"), "_")
+            .replace(Regex("[\u0000-\u001F\u007F:*?\"<>|]"), "_")
             .trim()
             .trimStart('.')
         return (if (noPath.isBlank()) "croply_output" else noPath).take(120)
