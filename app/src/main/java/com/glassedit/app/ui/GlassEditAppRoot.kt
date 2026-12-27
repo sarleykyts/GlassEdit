@@ -1304,13 +1304,11 @@ fun GlassEditAppRoot(
                                         ScrollablePillRow {
                                             editorBlocks.forEachIndexed { idx, blk ->
                                                 GlassChip(
-                                                    label = blk.text.replace("
-", " ").take(18),
+                                                    label = blk.text.replace("\n", " ").take(18),
                                                     selected = selectedBlockIdx == idx,
                                                     onClick = {
                                                         selectedBlockIdx = idx
-                                                        editorTextInput = blk.text.replace("
-", " ")
+                                                        editorTextInput = blk.text.replace("\n", " ")
                                                         val src = previewBitmap
                                                         val rect = blk.boundingBox
                                                         if (src != null && rect != null) {
@@ -2952,7 +2950,7 @@ fun GlassEditAppRoot(
                                                                 fontWeight = FontWeight.SemiBold,
                                                                 color = palette.accentSky,
                                                                 modifier = Modifier.clickable {
-                                                                    val bgTool = ToolCatalog.all.firstOrNull { it.id == "bg_removal" } ?: return@GlassPill
+                                                                    val bgTool = ToolCatalog.all.firstOrNull { it.id == "bg_removal" } ?: return@clickable
                                                                     route = AppRoute.Tool(bgTool, preloadedBgColor = swatch.argb)
                                                                 },
                                                             )

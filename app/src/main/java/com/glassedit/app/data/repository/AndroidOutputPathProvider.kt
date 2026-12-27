@@ -177,7 +177,7 @@ class AndroidOutputPathProvider(
 
     private fun sanitizeFileName(raw: String): String {
         val noPath = raw
-            .replace("\", "_")
+            .replace("\\", "_")
             .replace("/", "_")
             .replace("..", "_")
             .replace(Regex("[\u0000-\u001F\u007F:*?\"<>|]"), "_")
