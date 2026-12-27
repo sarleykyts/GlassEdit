@@ -1,0 +1,3151 @@
+package com.glassedit.app.ui
+
+import android.app.Activity
+import android.graphics.Bitmap
+import android.graphics.Color as AndroidColor
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.geometry.Offset
+import com.glassedit.app.data.imageio.ImageIO
+import com.glassedit.app.data.imageio.OutputFormat
+import com.glassedit.app.data.repository.AndroidOutputPathProvider
+import com.glassedit.app.processing.ai.BackgroundRemovalEngine
+import com.glassedit.app.processing.ai.BrushStroke
+import com.glassedit.app.processing.ai.OcrBlockResult
+import com.glassedit.app.processing.ai.OcrEngine
+import com.glassedit.app.processing.ai.TextPrivacyProcessor
+import com.glassedit.app.processing.edit.AdjustmentsProcessor
+import com.glassedit.app.processing.optimize.ImageOptimizer
+import com.glassedit.app.processing.transform.TransformProcessor
+import com.glassedit.app.processing.utility.CollageCellTransform
+import com.glassedit.app.processing.utility.CollageOrientation
+import com.glassedit.app.processing.utility.CollageShape
+import com.glassedit.app.processing.utility.CollageRenderer
+import com.glassedit.app.processing.utility.CollageTemplates
+import com.glassedit.app.processing.utility.CutAndMerge
+import com.glassedit.app.processing.utility.CutDirection
+import com.glassedit.app.processing.utility.CutMode
+import com.glassedit.app.processing.utility.LayerObject
+import com.glassedit.app.processing.utility.ExtractedStamp
+import com.glassedit.app.processing.utility.LayersRenderer
+import com.glassedit.app.processing.utility.StampShape
+import com.glassedit.app.processing.utility.PaletteExtractor
+import com.glassedit.app.processing.utility.ShadowRemovalProcessor
+import com.glassedit.app.processing.utility.SignatureRenderer
+import com.glassedit.app.processing.utility.SignatureStroke
+import com.glassedit.app.processing.utility.FreehandDrawStroke
+import com.glassedit.app.processing.utility.RetouchProcessor
+import com.glassedit.app.processing.utility.TableAndDrawRenderer
+import com.glassedit.app.processing.utility.TableSpec
+import com.glassedit.app.processing.utility.PdfExporter
+import com.glassedit.app.processing.utility.WatermarkPosition
+import com.glassedit.app.processing.utility.WatermarkProcessor
+import com.glassedit.app.ui.desk.DeskScreen
+import com.glassedit.app.ui.editor.CollageEditorCanvas
+import com.glassedit.app.ui.editor.CompareImageView
+import com.glassedit.app.ui.editor.CropZoomCanvas
+import com.glassedit.app.ui.editor.CutMergePreviewCanvas
+import com.glassedit.app.ui.editor.DrawImageCanvas
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.draw.rotate
+import com.glassedit.app.ui.editor.ZoomableBrushCanvas
+import com.glassedit.app.ui.editor.ZoomableCompareImageView
+import com.glassedit.app.ui.editor.DistortFreeCropCanvas
+import com.glassedit.app.ui.editor.FiveWayZoomPanel
+import com.glassedit.app.ui.editor.SignatureCanvas
+import com.glassedit.app.ui.editor.StampLassoCanvas
+import com.glassedit.app.ui.editor.ZoomSliderBar
+import com.glassedit.app.ui.glass.GlassCard
+import com.glassedit.app.ui.glass.GlassChip
+import com.glassedit.app.ui.glass.GlassPill
+import com.glassedit.app.ui.glass.GlassToast
+import com.glassedit.app.ui.settings.SettingsScreen
+import com.glassedit.app.ui.theme.LocalGlassPalette
+import com.glassedit.app.ui.tool.ToolScaffold
+import com.glassedit.domain.model.AdjustmentParams
+import com.glassedit.domain.model.FilterPreset
+import com.glassedit.domain.model.GlassThemeMode
+import com.glassedit.domain.model.PaletteColor
+import com.glassedit.domain.model.ToolCatalog
+import com.glassedit.domain.model.ToolDescriptor
+import com.glassedit.domain.usecase.BatchRenameConfig
+import com.glassedit.domain.usecase.BatchRenamePlanner
+import com.glassedit.domain.usecase.CaseMode
+import com.glassedit.domain.usecase.ConflictPolicy
+import com.glassedit.domain.usecase.FilterLibrary
+import com.glassedit.domain.usecase.RenamePatternMode
+import com.glassedit.domain.usecase.SaveResult
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.pow
+import kotlin.math.roundToInt
+
+private sealed interface AppRoute {
+    data object Desk : AppRoute
+    data object Settings : AppRoute
+    data class Tool(val descriptor: ToolDescriptor, val preloadedBgColor: Int? = null) : AppRoute
+}
+
+private data class AdjustSnapshot(
+    val exposure: Float,
+    val contrast: Float,
+    val highlights: Float,
+    val shadows: Float,
+    val saturation: Float,
+    val vibrance: Float,
+    val temperature: Float,
+    val tint: Float,
+    val sharpness: Float,
+    val clarity: Float,
+    val vignette: Float,
+    val filter: FilterPreset,
+)
+
+private data class CropSnapshot(
+    val rotationBase: Float,
+    val rotationFine: Float,
+    val zoom: Float,
+    val panX: Float,
+    val panY: Float,
+    val fitMode: Boolean,
+    val passportMode: Boolean,
+)
+
+@OptIn(FlowPreview::class)
+@Composable
+fun GlassEditAppRoot(
+    themeMode: GlassThemeMode,
+    onThemeChange: (GlassThemeMode) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
+    val outputProvider = remember(context) { AndroidOutputPathProvider(context.applicationContext) }
+
+    var route by remember { mutableStateOf<AppRoute>(AppRoute.Desk) }
+    val recentToolIds = remember { mutableStateListOf("compress", "adjust", "crop_rotate", "collage", "ocr") }
+
+    // Double-back-to-exit state on Desk Home Screen
+    var lastBackPressMs by remember { mutableLongStateOf(0L) }
+    var homeToast by remember { mutableStateOf<String?>(null) }
+
+    // Stable top-level callbacks so ActivityResultLaunchers are registered ONCE for the
+    // entire app lifecycle (fixes crashes when opening/switching tools rapidly).
+    var onSingleUriPicked by remember { mutableStateOf<(Uri) -> Unit>({}) }
+    var onCollageUrisPicked by remember { mutableStateOf<(List<Uri>) -> Unit>({}) }
+    var onBatchUrisPicked by remember { mutableStateOf<(List<Uri>) -> Unit>({}) }
+    var onLayerUriPicked by remember { mutableStateOf<(Uri) -> Unit>({}) }
+
+    val singlePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) onSingleUriPicked(uri)
+    }
+
+    val collagePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 5),
+    ) { uris ->
+        if (uris.isNotEmpty()) onCollageUrisPicked(uris)
+    }
+
+    val batchPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 20),
+    ) { uris ->
+        if (uris.isNotEmpty()) onBatchUrisPicked(uris)
+    }
+
+    val layerPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) onLayerUriPicked(uri)
+    }
+
+    val rootPalette = LocalGlassPalette.current
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(rootPalette.background),
+    ) {
+    AnimatedContent(
+        targetState = route,
+        transitionSpec = {
+            val goingForward = targetState !is AppRoute.Desk
+            if (goingForward) {
+                slideInHorizontally(tween(220)) { it } togetherWith
+                    slideOutHorizontally(tween(220)) { -it / 3 }
+            } else {
+                slideInHorizontally(tween(220)) { -it / 3 } togetherWith
+                    slideOutHorizontally(tween(220)) { it }
+            }
+        },
+        label = "route_transition",
+    ) { current ->
+        when (current) {
+            AppRoute.Desk -> {
+                BackHandler(enabled = true) {
+                    val now = System.currentTimeMillis()
+                    if (now - lastBackPressMs < 2000L) {
+                        (context as? Activity)?.finish()
+                    } else {
+                        lastBackPressMs = now
+                        homeToast = "Swipe back again to exit"
+                    }
+                }
+
+                Box(modifier = Modifier.fillMaxSize()) {
+                    DeskScreen(
+                        recentFiles = emptyList(),
+                        recentToolIds = recentToolIds,
+                        onOpenTool = { tool ->
+                            recentToolIds.remove(tool.id)
+                            recentToolIds.add(0, tool.id)
+                            route = AppRoute.Tool(tool)
+                        },
+                        onOpenRecentFile = { _ -> },
+                        onOpenSettings = { route = AppRoute.Settings },
+                    )
+                    GlassToast(
+                        message = homeToast,
+                        onDismissed = { homeToast = null },
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 32.dp),
+                    )
+                }
+            }
+
+            AppRoute.Settings -> {
+                BackHandler(enabled = true) { route = AppRoute.Desk }
+                SettingsScreen(
+                    currentTheme = themeMode,
+                    outputProvider = outputProvider,
+                    onSelectTheme = onThemeChange,
+                    onBack = { route = AppRoute.Desk },
+                )
+            }
+
+            is AppRoute.Tool -> {
+                // Swipe/press back inside ANY tool returns cleanly to Desk Home Screen
+                BackHandler(enabled = true) { route = AppRoute.Desk }
+
+                val tool = current.descriptor
+                val palette = LocalGlassPalette.current
+                var toast by remember(tool.id) { mutableStateOf<String?>(null) }
+                var selectedUri by remember(tool.id) { mutableStateOf<Uri?>(null) }
+                var previewBitmap by remember(tool.id) { mutableStateOf<Bitmap?>(null) }
+                var workingBitmap by remember(tool.id) { mutableStateOf<Bitmap?>(null) }
+                var isBusy by remember(tool.id) { mutableStateOf(false) }
+
+                // Per-tool bitmap undo stack (capped at 10 steps for memory safety)
+                val bitmapUndoStack = remember(tool.id) { mutableStateListOf<Bitmap>() }
+                fun pushBitmapUndo(bmp: Bitmap?) {
+                    if (bmp == null) return
+                    if (bitmapUndoStack.size >= 10) bitmapUndoStack.removeAt(0)
+                    bitmapUndoStack.add(bmp)
+                }
+
+                // Multi-image batch selection (Compress, Convert, Batch Rename)
+                val batchUris = remember(tool.id) { mutableStateListOf<Pair<Uri, String>>() }
+                var batchProgress by remember(tool.id) { mutableFloatStateOf(0f) }
+                var batchStatus by remember(tool.id) { mutableStateOf("") }
+
+                // Compress / Convert (+ live estimated output size)
+                var quality by remember(tool.id) { mutableFloatStateOf(82f) }
+                var selectedFormat by remember(tool.id) { mutableStateOf(OutputFormat.JPEG) }
+                var exportAsPdf by remember(tool.id) { mutableStateOf(false) }
+                var sourceSizeBytes by remember(tool.id) { mutableLongStateOf(0L) }
+                var estimatedSizeBytes by remember(tool.id) { mutableLongStateOf(0L) }
+
+                // Adjust & Filters (+ parameter undo stack)
+                var exposure by remember(tool.id) { mutableFloatStateOf(0f) }
+                var contrast by remember(tool.id) { mutableFloatStateOf(0f) }
+                var highlights by remember(tool.id) { mutableFloatStateOf(0f) }
+                var shadows by remember(tool.id) { mutableFloatStateOf(0f) }
+                var saturation by remember(tool.id) { mutableFloatStateOf(0f) }
+                var vibrance by remember(tool.id) { mutableFloatStateOf(0f) }
+                var temperature by remember(tool.id) { mutableFloatStateOf(0f) }
+                var tint by remember(tool.id) { mutableFloatStateOf(0f) }
+                var sharpness by remember(tool.id) { mutableFloatStateOf(0f) }
+                var clarity by remember(tool.id) { mutableFloatStateOf(0f) }
+                var vignette by remember(tool.id) { mutableFloatStateOf(0f) }
+                var selectedFilter by remember(tool.id) { mutableStateOf(FilterLibrary.presets.first()) }
+                val adjustUndoStack = remember(tool.id) { mutableStateListOf<AdjustSnapshot>() }
+                fun pushAdjustUndo() {
+                    val snap = AdjustSnapshot(
+                        exposure, contrast, highlights, shadows,
+                        saturation, vibrance, temperature, tint,
+                        sharpness, clarity, vignette, selectedFilter,
+                    )
+                    if (adjustUndoStack.lastOrNull() != snap) {
+                        if (adjustUndoStack.size >= 20) adjustUndoStack.removeAt(0)
+                        adjustUndoStack.add(snap)
+                    }
+                }
+
+                // Crop & Rotate (+ zoom, pan, Fit-to-Ratio, Passport Size, undo stack)
+                var rotationBase by remember(tool.id) { mutableFloatStateOf(0f) }
+                var rotationFine by remember(tool.id) { mutableFloatStateOf(0f) }
+                var cropZoom by remember(tool.id) { mutableFloatStateOf(1f) }
+                var cropPanX by remember(tool.id) { mutableFloatStateOf(0f) }
+                var cropPanY by remember(tool.id) { mutableFloatStateOf(0f) }
+                var fitToRatioMode by remember(tool.id) { mutableStateOf(false) }
+                var passportMode by remember(tool.id) { mutableStateOf(false) }
+                var cropSubMode by remember(tool.id) { mutableStateOf("standard") }
+                var distTl by remember(tool.id) { mutableStateOf(0.08f to 0.08f) }
+                var distTr by remember(tool.id) { mutableStateOf(0.92f to 0.08f) }
+                var distBr by remember(tool.id) { mutableStateOf(0.92f to 0.92f) }
+                var distBl by remember(tool.id) { mutableStateOf(0.08f to 0.92f) }
+                var freeLeft by remember(tool.id) { mutableFloatStateOf(0.05f) }
+                var freeTop by remember(tool.id) { mutableFloatStateOf(0.05f) }
+                var freeRight by remember(tool.id) { mutableFloatStateOf(0.95f) }
+                var freeBottom by remember(tool.id) { mutableFloatStateOf(0.95f) }
+                var selectedRatio by remember(tool.id) { mutableStateOf(ToolCatalog.aspectRatios.first()) }
+                var selectedPassport by remember(tool.id) { mutableStateOf(ToolCatalog.passportPresets.first()) }
+                var rotatedCropSource by remember(tool.id) { mutableStateOf<Bitmap?>(null) }
+                val cropUndoStack = remember(tool.id) { mutableStateListOf<CropSnapshot>() }
+                fun pushCropUndo() {
+                    val snap = CropSnapshot(rotationBase, rotationFine, cropZoom, cropPanX, cropPanY, fitToRatioMode, passportMode)
+                    if (cropUndoStack.lastOrNull() != snap) {
+                        if (cropUndoStack.size >= 20) cropUndoStack.removeAt(0)
+                        cropUndoStack.add(snap)
+                    }
+                }
+
+                // Cut & Merge (+ 3-way MULTI_CUT)
+                var cutDirection by remember(tool.id) { mutableStateOf(CutDirection.HORIZONTAL) }
+                var cutMode by remember(tool.id) { mutableStateOf(CutMode.REMOVE_MIDDLE) }
+                var cutStart by remember(tool.id) { mutableFloatStateOf(0.32f) }
+                var cutEnd by remember(tool.id) { mutableFloatStateOf(0.62f) }
+                var trimStart by remember(tool.id) { mutableFloatStateOf(0.10f) }
+                var trimEnd by remember(tool.id) { mutableFloatStateOf(0.10f) }
+                var isDraggingCut by remember(tool.id) { mutableStateOf(false) }
+                var activeCutFocus by remember(tool.id) { mutableFloatStateOf(0.32f) }
+                var cutManualZoom by remember(tool.id) { mutableFloatStateOf(1f) }
+                var cutManualPanX by remember(tool.id) { mutableFloatStateOf(0f) }
+                var cutManualPanY by remember(tool.id) { mutableFloatStateOf(0f) }
+                var showMergedCutPreview by remember(tool.id) { mutableStateOf(false) }
+
+                // Collage (2–5 images, orientation, templates, freehand rotation + zoom + pan)
+                var collageCount by remember(tool.id) { mutableIntStateOf(2) }
+                var collageOrientation by remember(tool.id) { mutableStateOf(CollageOrientation.HORIZONTAL) }
+                val availableTemplates = remember(collageCount, collageOrientation) {
+                    CollageTemplates.forCountAndOrientation(collageCount, collageOrientation)
+                }
+                var selectedTemplate by remember(availableTemplates) { mutableStateOf(availableTemplates.first()) }
+                val collageBitmaps = remember(tool.id) { mutableStateListOf<Bitmap>() }
+                val collageTransforms = remember(tool.id) { mutableStateListOf<CollageCellTransform>() }
+                var collageGap by remember(tool.id) { mutableFloatStateOf(10f) }
+                var collageShape by remember(tool.id) { mutableStateOf(CollageShape.RECTANGLE) }
+                var selectedCollageCell by remember(tool.id) { mutableIntStateOf(0) }
+
+                // Batch Rename
+                var renameMode by remember(tool.id) { mutableStateOf(RenamePatternMode.PREFIX_SEQUENCE) }
+                var renamePrefix by remember(tool.id) { mutableStateOf("Croply") }
+                var renameSuffix by remember(tool.id) { mutableStateOf("_edited") }
+                var renameDate by remember(tool.id) { mutableStateOf("20261226") }
+                var renameRegex by remember(tool.id) { mutableStateOf("") }
+                var renameReplacement by remember(tool.id) { mutableStateOf("") }
+                var renameCase by remember(tool.id) { mutableStateOf(CaseMode.UNCHANGED) }
+                var renameConflict by remember(tool.id) { mutableStateOf(ConflictPolicy.AUTO_RENAME) }
+
+                // OCR, Text Eraser, Text Blur, Text Highlight
+                var ocrText by remember(tool.id) { mutableStateOf("") }
+                var autoDetectText by remember(tool.id) { mutableStateOf(true) }
+                var brushRadiusNorm by remember(tool.id) { mutableFloatStateOf(0.035f) }
+                val manualStrokes = remember(tool.id) { mutableStateListOf<BrushStroke>() }
+                var highlightKeyword by remember(tool.id) { mutableStateOf("") }
+                var eraseKeyword by remember(tool.id) { mutableStateOf("") }
+                var highlightColorName by remember(tool.id) { mutableStateOf("Lemon") }
+
+                // Text Editor (detect, edit/replace, remove, or add text)
+                var editorBlocks by remember(tool.id) { mutableStateOf<List<OcrBlockResult>>(emptyList()) }
+                var selectedBlockIdx by remember(tool.id) { mutableIntStateOf(-1) }
+                var editorTextInput by remember(tool.id) { mutableStateOf("") }
+                var editorFindKeyword by remember(tool.id) { mutableStateOf("") }
+                var editorTextSize by remember(tool.id) { mutableFloatStateOf(42f) }
+                var editorColorName by remember(tool.id) { mutableStateOf("Black") }
+                var editorPosX by remember(tool.id) { mutableFloatStateOf(0.5f) }
+                var editorPosY by remember(tool.id) { mutableFloatStateOf(0.5f) }
+
+                // Text Blur keyword
+                var blurKeyword by remember(tool.id) { mutableStateOf("") }
+
+                // Text Editor v9 formatting & table creator state
+                var editorSubTab by remember(tool.id) { mutableStateOf("text") }
+                var editorFontStyle by remember(tool.id) { mutableStateOf("Auto") }
+                var editorDetectedFont by remember(tool.id) { mutableStateOf("Sans") }
+                var editorAlignment by remember(tool.id) { mutableStateOf("Left") }
+                var editorMargin by remember(tool.id) { mutableFloatStateOf(24f) }
+                var editorLineSpacing by remember(tool.id) { mutableFloatStateOf(1.2f) }
+                var editorPageLayout by remember(tool.id) { mutableStateOf("Original") }
+                var tableRows by remember(tool.id) { mutableIntStateOf(3) }
+                var tableCols by remember(tool.id) { mutableIntStateOf(3) }
+                var tableCellsCsv by remember(tool.id) { mutableStateOf("Item, Qty, Price, Pen, 2, 1.50, Book, 1, 8.00") }
+                var tablePosX by remember(tool.id) { mutableFloatStateOf(0.5f) }
+                var tablePosY by remember(tool.id) { mutableFloatStateOf(0.5f) }
+                var tableWidth by remember(tool.id) { mutableFloatStateOf(0.82f) }
+
+                // Watermark
+                var watermarkText by remember(tool.id) { mutableStateOf("Croply") }
+                var watermarkAlpha by remember(tool.id) { mutableFloatStateOf(165f) }
+                var watermarkSize by remember(tool.id) { mutableFloatStateOf(0.055f) }
+                var watermarkPosition by remember(tool.id) { mutableStateOf(WatermarkPosition.BOTTOM_RIGHT) }
+                var watermarkColorName by remember(tool.id) { mutableStateOf("White") }
+                var wmZoom by remember(tool.id) { mutableFloatStateOf(1f) }
+                var wmPanX by remember(tool.id) { mutableFloatStateOf(0f) }
+                var wmPanY by remember(tool.id) { mutableFloatStateOf(0f) }
+                var wmBoxSize by remember(tool.id) { mutableStateOf(IntSize.Zero) }
+
+                // Freehand Draw tool
+                val drawStrokes = remember(tool.id) { mutableStateListOf<FreehandDrawStroke>() }
+                var drawColorName by remember(tool.id) { mutableStateOf("Red") }
+                var drawWidth by remember(tool.id) { mutableFloatStateOf(0.015f) }
+                var drawAlpha by remember(tool.id) { mutableFloatStateOf(1f) }
+
+                // Photo Retouch tool
+                var retouchSmooth by remember(tool.id) { mutableFloatStateOf(0f) }
+                var retouchWhiten by remember(tool.id) { mutableFloatStateOf(0f) }
+                var retouchRedEye by remember(tool.id) { mutableStateOf(false) }
+                var retouchBoost by remember(tool.id) { mutableFloatStateOf(0f) }
+                var retouchBlemish by remember(tool.id) { mutableFloatStateOf(0f) }
+
+                // Palette & Background Removal
+                var extractedPalette by remember(tool.id) { mutableStateOf<List<PaletteColor>>(emptyList()) }
+                var bgReplacementColor by remember(tool.id, current.preloadedBgColor) { mutableStateOf<Int?>(current.preloadedBgColor) }
+                var bgStatusLabel by remember(tool.id) { mutableStateOf("") }
+
+                // Shadow Removal
+                var shadowStrength by remember(tool.id) { mutableFloatStateOf(0.78f) }
+
+                // Layers & Object Editing
+                val layerObjects = remember(tool.id) { mutableStateListOf<LayerObject>() }
+                var selectedLayerIdx by remember(tool.id) { mutableIntStateOf(-1) }
+
+                // Signature Creator
+                val sigStrokes = remember(tool.id) { mutableStateListOf<SignatureStroke>() }
+                var sigColorName by remember(tool.id) { mutableStateOf("Black") }
+                var sigWidth by remember(tool.id) { mutableFloatStateOf(6f) }
+
+                // Stamp Editor
+                var stampThreshold by remember(tool.id) { mutableFloatStateOf(205f) }
+                var stampOverlay by remember(tool.id) { mutableStateOf<LayerObject?>(null) }
+                var extractedStamp by remember(tool.id) { mutableStateOf<ExtractedStamp?>(null) }
+                var stampPasteMode by remember(tool.id) { mutableStateOf(false) }
+                var sigPlaceMode by remember(tool.id) { mutableStateOf(false) }
+                var sigLayer by remember(tool.id) { mutableStateOf<LayerObject?>(null) }
+                var sigPreviewBmp by remember(tool.id) { mutableStateOf<Bitmap?>(null) }
+
+                // Bind top-level picker callbacks to the active tool safely
+                LaunchedEffect(tool.id, collageCount) {
+                    onSingleUriPicked = { uri ->
+                        selectedUri = uri
+                        manualStrokes.clear()
+                        bitmapUndoStack.clear()
+                        adjustUndoStack.clear()
+                        cropUndoStack.clear()
+                        showMergedCutPreview = false
+                        rotationBase = 0f
+                        rotationFine = 0f
+                        cropZoom = 1f
+                        cropPanX = 0f
+                        cropPanY = 0f
+                        editorBlocks = emptyList()
+                        selectedBlockIdx = -1
+                        editorTextInput = ""
+                        scope.launch {
+                            try {
+                                val bmp = ImageIO.decodePreview(context.contentResolver, uri, maxEdge = 1280)
+                                val sizeBytes = withContext(Dispatchers.IO) { resolveFileSize(context, uri) }
+                                sourceSizeBytes = sizeBytes
+                                estimatedSizeBytes = sizeBytes
+                                previewBitmap = bmp
+                                workingBitmap = bmp
+                                rotatedCropSource = bmp
+                            } catch (e: Throwable) {
+                                toast = "Could not open image: ${e.message ?: "Unknown error"}"
+                            }
+                        }
+                    }
+                    onCollageUrisPicked = { uris ->
+                        scope.launch {
+                            try {
+                                collageBitmaps.clear()
+                                collageTransforms.clear()
+                                uris.take(collageCount).forEach { u ->
+                                    val bmp = ImageIO.decodePreview(context.contentResolver, u, maxEdge = 1024)
+                                    collageBitmaps.add(bmp)
+                                    collageTransforms.add(CollageCellTransform())
+                                }
+                                toast = "Loaded ${collageBitmaps.size}/$collageCount images"
+                            } catch (e: Throwable) {
+                                toast = "Could not load images: ${e.message ?: "Unknown error"}"
+                            }
+                        }
+                    }
+                    onBatchUrisPicked = { uris ->
+                        batchUris.clear()
+                        uris.forEach { u -> batchUris.add(u to resolveDisplayName(context, u)) }
+                        toast = "Selected ${batchUris.size} images"
+                    }
+                    onLayerUriPicked = { uri ->
+                        scope.launch {
+                            try {
+                                val bmp = ImageIO.decodePreview(context.contentResolver, uri, maxEdge = 1024)
+                                if (tool.id == "signature") {
+                                    sigLayer = LayerObject(
+                                        id = "sig_${System.currentTimeMillis()}",
+                                        name = "Signature",
+                                        bitmap = bmp,
+                                        scale = 0.48f,
+                                    )
+                                    sigPlaceMode = true
+                                    toast = "Imported transparent signature"
+                                } else if (tool.id == "stamp_editor") {
+                                    stampOverlay = LayerObject(
+                                        id = "stamp_${System.currentTimeMillis()}",
+                                        name = resolveDisplayName(context, uri).take(14),
+                                        bitmap = bmp,
+                                        scale = 0.42f,
+                                    )
+                                    stampPasteMode = true
+                                    toast = "Imported stamp — adjust X/Y/Rotate & Save"
+                                } else {
+                                    val obj = LayerObject(
+                                        id = "layer_${System.currentTimeMillis()}",
+                                        name = "Layer ${layerObjects.size + 1}",
+                                        bitmap = bmp,
+                                        scale = 0.55f,
+                                    )
+                                    layerObjects.add(obj)
+                                    selectedLayerIdx = layerObjects.lastIndex
+                                    toast = "Added ${obj.name}"
+                                }
+                            } catch (e: Throwable) {
+                                toast = "Could not load layer: ${e.message ?: "Error"}"
+                            }
+                        }
+                    }
+                }
+
+                // Instant GPU ColorFilter for Adjust & Filters (0ms lag on sliders & filter chips)
+                val liveAdjustColorFilter = remember(exposure, contrast, saturation, temperature, tint, selectedFilter) {
+                    buildLiveColorFilter(exposure, contrast, saturation, temperature, tint, selectedFilter)
+                }
+
+                // Debounced CPU pass ONLY for spatial/tonal adjustments
+                if (tool.id == "adjust" && previewBitmap != null) {
+                    LaunchedEffect(previewBitmap) {
+                        snapshotFlow {
+                            Pair(
+                                AdjustmentParams(
+                                    exposure = 0f,
+                                    contrast = 0f,
+                                    highlights = highlights,
+                                    shadows = shadows,
+                                    saturation = 0f,
+                                    vibrance = vibrance,
+                                    temperature = 0f,
+                                    tint = 0f,
+                                    sharpness = sharpness,
+                                    clarity = clarity,
+                                ),
+                                previewBitmap,
+                            )
+                        }.debounce(32L).collect { (params, src) ->
+                            if (src != null) {
+                                val hasHeavy = params.highlights != 0f || params.shadows != 0f ||
+                                    params.vibrance != 0f || params.sharpness != 0f || params.clarity != 0f
+                                workingBitmap = if (hasHeavy) {
+                                    runCatching {
+                                        AdjustmentsProcessor.apply(
+                                            source = src,
+                                            params = params,
+                                            filterChain = emptyList(),
+                                            isPreview = true,
+                                        )
+                                    }.getOrDefault(src)
+                                } else {
+                                    src
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Live estimated output file size for Compress & Convert
+                if ((tool.id == "compress" || tool.id == "convert") && previewBitmap != null) {
+                    LaunchedEffect(previewBitmap) {
+                        snapshotFlow { Triple(previewBitmap, quality.toInt(), selectedFormat) }
+                            .debounce(120L)
+                            .collect { (src, q, fmt) ->
+                                if (src != null) {
+                                    estimatedSizeBytes = withContext(Dispatchers.Default) {
+                                        runCatching {
+                                            ImageOptimizer.compress(src, q, fmt, cacheDir = context.cacheDir).size.toLong()
+                                        }.getOrDefault(0L)
+                                    }
+                                }
+                            }
+                    }
+                }
+
+                // Keep rotated bitmap updated for interactive CropZoomCanvas
+                if (tool.id == "crop_rotate" && previewBitmap != null) {
+                    LaunchedEffect(previewBitmap, rotationBase, rotationFine) {
+                        val src = previewBitmap ?: return@LaunchedEffect
+                        val totalAngle = rotationBase + rotationFine
+                        rotatedCropSource = runCatching {
+                            if (totalAngle % 360f != 0f) TransformProcessor.rotate(src, totalAngle) else src
+                        }.getOrDefault(src)
+                    }
+                }
+
+                // Live auto-preview for Layers (every X, Y, Rotate, Size, Opacity slider updates immediately)
+                if (tool.id == "layers" && (previewBitmap != null || layerObjects.isNotEmpty())) {
+                    val layersSnap = layerObjects.toList()
+                    LaunchedEffect(previewBitmap, layersSnap) {
+                        workingBitmap = runCatching {
+                            LayersRenderer.composite(previewBitmap, layersSnap)
+                        }.getOrDefault(previewBitmap)
+                    }
+                }
+
+                // Live auto-preview for Text Editor (text placement/font/formatting & Table Creator)
+                if (tool.id == "text_editor" && previewBitmap != null) {
+                    LaunchedEffect(
+                        previewBitmap, editorSubTab, editorTextInput, editorTextSize, editorColorName,
+                        editorPosX, editorPosY, editorFontStyle, editorDetectedFont, editorAlignment,
+                        editorMargin, editorLineSpacing, editorPageLayout, selectedBlockIdx,
+                        tableRows, tableCols, tableCellsCsv, tablePosX, tablePosY, tableWidth,
+                    ) {
+                        val src = previewBitmap ?: return@LaunchedEffect
+                        if (editorSubTab == "table") {
+                            val cells = tableCellsCsv.split(",").map { it.trim() }
+                            workingBitmap = runCatching {
+                                TableAndDrawRenderer.renderTable(
+                                    src,
+                                    TableSpec(
+                                        rows = tableRows,
+                                        cols = tableCols,
+                                        cellData = cells,
+                                        posXNorm = tablePosX,
+                                        posYNorm = tablePosY,
+                                        widthNorm = tableWidth,
+                                    ),
+                                )
+                            }.getOrDefault(src)
+                        } else if (editorTextInput.isNotBlank() || editorPageLayout != "Original") {
+                            val colorInt = when (editorColorName) {
+                                "White" -> AndroidColor.WHITE
+                                "Red" -> AndroidColor.rgb(220, 48, 48)
+                                "Blue" -> AndroidColor.rgb(25, 118, 210)
+                                else -> AndroidColor.BLACK
+                            }
+                            val resolvedFont = if (editorFontStyle == "Auto") editorDetectedFont else editorFontStyle
+                            val targetRect = editorBlocks.getOrNull(selectedBlockIdx)?.boundingBox
+                            workingBitmap = runCatching {
+                                TextPrivacyProcessor.replaceOrAddFormattedText(
+                                    source = src,
+                                    eraseRect = targetRect,
+                                    newText = editorTextInput,
+                                    textColor = colorInt,
+                                    textSizePx = editorTextSize,
+                                    posXNorm = editorPosX,
+                                    posYNorm = editorPosY,
+                                    fontStyleName = resolvedFont,
+                                    alignment = editorAlignment,
+                                    marginPx = editorMargin,
+                                    lineSpacing = editorLineSpacing,
+                                    pageLayout = editorPageLayout,
+                                )
+                            }.getOrDefault(src)
+                        } else {
+                            workingBitmap = src
+                        }
+                    }
+                }
+
+                // Live debounced auto-preview for Photo Retouch
+                if (tool.id == "retouch" && previewBitmap != null) {
+                    LaunchedEffect(previewBitmap, retouchSmooth, retouchWhiten, retouchRedEye, retouchBoost, retouchBlemish) {
+                        val src = previewBitmap ?: return@LaunchedEffect
+                        kotlinx.coroutines.delay(90)
+                        if (retouchSmooth == 0f && retouchWhiten == 0f && !retouchRedEye && retouchBoost == 0f && retouchBlemish == 0f) {
+                            workingBitmap = src
+                        } else {
+                            workingBitmap = runCatching {
+                                RetouchProcessor.apply(
+                                    source = src,
+                                    smoothSkin = retouchSmooth,
+                                    whitenTeeth = retouchWhiten,
+                                    reduceRedEye = retouchRedEye,
+                                    portraitBoost = retouchBoost,
+                                    removeBlemishes = retouchBlemish,
+                                )
+                            }.getOrDefault(src)
+                        }
+                    }
+                }
+
+                // Live auto-preview for Stamp Paste mode
+                if (tool.id == "stamp_editor" && stampPasteMode && previewBitmap != null && stampOverlay != null) {
+                    LaunchedEffect(previewBitmap, stampOverlay) {
+                        val bg = previewBitmap ?: return@LaunchedEffect
+                        val st = stampOverlay ?: return@LaunchedEffect
+                        workingBitmap = runCatching { LayersRenderer.composite(bg, listOf(st)) }.getOrDefault(bg)
+                    }
+                }
+
+                // Live auto-preview for Signature Place mode
+                if (tool.id == "signature" && sigPlaceMode && previewBitmap != null && sigLayer != null) {
+                    LaunchedEffect(previewBitmap, sigLayer) {
+                        val bg = previewBitmap ?: return@LaunchedEffect
+                        val sg = sigLayer ?: return@LaunchedEffect
+                        sigPreviewBmp = runCatching { LayersRenderer.composite(bg, listOf(sg)) }.getOrDefault(bg)
+                    }
+                }
+
+                // Watermark uses instant zero-flicker Compose overlay during editing;
+                // baked onto the Bitmap on Save.
+
+                LaunchedEffect(tool.id) {
+                    if (tool.usesAiModel) {
+                        toast = "Ready (offline model loads on demand)"
+                    }
+                }
+
+                val canUndo = when (tool.id) {
+                    "adjust" -> adjustUndoStack.isNotEmpty()
+                    "crop_rotate" -> cropUndoStack.isNotEmpty()
+                    "text_eraser", "text_blur", "text_highlight" -> manualStrokes.isNotEmpty() || bitmapUndoStack.isNotEmpty()
+                    "collage" -> collageTransforms.any { it.scale != 1f || it.offsetXNorm != 0f || it.offsetYNorm != 0f || it.rotationDegrees != 0f }
+                    "compress", "convert" -> quality != 82f || selectedFormat != OutputFormat.JPEG
+                    "watermark" -> watermarkText != "Croply" || watermarkAlpha != 165f || wmZoom > 1.02f
+                    "draw" -> drawStrokes.isNotEmpty() || bitmapUndoStack.isNotEmpty()
+                    else -> bitmapUndoStack.isNotEmpty()
+                }
+
+                val handleUndo: () -> Unit = {
+                    when (tool.id) {
+                        "adjust" -> {
+                            if (adjustUndoStack.isNotEmpty()) {
+                                val prev = adjustUndoStack.removeAt(adjustUndoStack.lastIndex)
+                                exposure = prev.exposure
+                                contrast = prev.contrast
+                                highlights = prev.highlights
+                                shadows = prev.shadows
+                                saturation = prev.saturation
+                                vibrance = prev.vibrance
+                                temperature = prev.temperature
+                                tint = prev.tint
+                                sharpness = prev.sharpness
+                                clarity = prev.clarity
+                                vignette = prev.vignette
+                                selectedFilter = prev.filter
+                                toast = "Undid adjustment"
+                            }
+                        }
+                        "crop_rotate" -> {
+                            if (cropUndoStack.isNotEmpty()) {
+                                val prev = cropUndoStack.removeAt(cropUndoStack.lastIndex)
+                                rotationBase = prev.rotationBase
+                                rotationFine = prev.rotationFine
+                                cropZoom = prev.zoom
+                                cropPanX = prev.panX
+                                cropPanY = prev.panY
+                                fitToRatioMode = prev.fitMode
+                                passportMode = prev.passportMode
+                                toast = "Undid crop/rotate change"
+                            }
+                        }
+                        "text_eraser", "text_blur", "text_highlight" -> {
+                            if (manualStrokes.isNotEmpty()) {
+                                manualStrokes.removeAt(manualStrokes.lastIndex)
+                                toast = "Undid last stroke"
+                            } else if (bitmapUndoStack.isNotEmpty()) {
+                                workingBitmap = bitmapUndoStack.removeAt(bitmapUndoStack.lastIndex)
+                                toast = "Undid last edit"
+                            }
+                        }
+                        "collage" -> {
+                            for (i in collageTransforms.indices) {
+                                collageTransforms[i] = CollageCellTransform()
+                            }
+                            toast = "Reset collage tiles"
+                        }
+                        "compress", "convert" -> {
+                            quality = 82f
+                            selectedFormat = OutputFormat.JPEG
+                            toast = "Reset compression settings"
+                        }
+                        "watermark" -> {
+                            watermarkText = "Croply"
+                            watermarkAlpha = 165f
+                            wmZoom = 1f
+                            wmPanX = 0f
+                            wmPanY = 0f
+                            toast = "Reset watermark"
+                        }
+                        "draw" -> {
+                            if (drawStrokes.isNotEmpty()) {
+                                drawStrokes.removeAt(drawStrokes.lastIndex)
+                                toast = "Undid stroke"
+                            } else if (bitmapUndoStack.isNotEmpty()) {
+                                workingBitmap = bitmapUndoStack.removeAt(bitmapUndoStack.lastIndex)
+                                toast = "Undid last edit"
+                            }
+                        }
+                        else -> {
+                            if (bitmapUndoStack.isNotEmpty()) {
+                                workingBitmap = bitmapUndoStack.removeAt(bitmapUndoStack.lastIndex)
+                                if (tool.id == "cut_merge") showMergedCutPreview = false
+                                toast = "Undid last edit"
+                            }
+                        }
+                    }
+                }
+
+                val canSave = when (tool.id) {
+                    "collage" -> collageBitmaps.isNotEmpty()
+                    "batch_rename" -> batchUris.isNotEmpty()
+                    "compress", "convert" -> workingBitmap != null || batchUris.isNotEmpty()
+                    "crop_rotate" -> previewBitmap != null
+                    "signature" -> sigStrokes.isNotEmpty() || (sigPlaceMode && previewBitmap != null && sigLayer != null)
+                    "layers" -> previewBitmap != null || layerObjects.isNotEmpty()
+                    "draw" -> previewBitmap != null
+                    "retouch" -> workingBitmap != null || previewBitmap != null
+                    "stamp_editor" -> workingBitmap != null || stampOverlay != null
+                    else -> workingBitmap != null
+                }
+
+                ToolScaffold(
+                    title = tool.name,
+                    primaryActionLabel = "Save",
+                    primaryEnabled = canSave && !isBusy,
+                    canUndo = canUndo && !isBusy,
+                    onUndo = handleUndo,
+                    toastMessage = toast,
+                    onDismissToast = { toast = null },
+                    onBack = { route = AppRoute.Desk },
+                    onPrimaryAction = {
+                        scope.launch {
+                            isBusy = true
+                            try {
+                                when (tool.id) {
+                                    "batch_rename" -> {
+                                        val cfg = BatchRenameConfig(
+                                            mode = renameMode,
+                                            prefix = renamePrefix,
+                                            suffix = renameSuffix,
+                                            dateStamp = renameDate,
+                                            regexPattern = renameRegex,
+                                            regexReplacement = renameReplacement,
+                                            caseMode = renameCase,
+                                            conflictPolicy = renameConflict,
+                                        )
+                                        val existingNames = withContext(Dispatchers.IO) { outputProvider.listExistingNames() }
+                                        val plan = withContext(Dispatchers.Default) {
+                                            BatchRenamePlanner.plan(
+                                                originalNames = batchUris.map { it.second },
+                                                existingNames = existingNames,
+                                                config = cfg,
+                                            )
+                                        }
+                                        var savedCount = 0
+                                        batchUris.forEachIndexed { idx, (uri, _) ->
+                                            val entry = plan[idx]
+                                            if (!entry.skipped) {
+                                                val bytes = withContext(Dispatchers.IO) {
+                                                    context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                                                }
+                                                if (bytes != null) {
+                                                    val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
+                                                    val res = outputProvider.writeBytes(entry.resolvedName, mime, bytes, overwrite = renameConflict == ConflictPolicy.OVERWRITE)
+                                                    if (res is SaveResult.Success) savedCount++
+                                                }
+                                            }
+                                            batchProgress = (idx + 1).toFloat() / batchUris.size.coerceAtLeast(1)
+                                        }
+                                        batchStatus = "Saved $savedCount renamed files to ${outputProvider.displayPath}"
+                                        toast = "Renamed $savedCount files"
+                                    }
+
+                                    "compress", "convert" -> {
+                                        if (exportAsPdf) {
+                                            val bitmapsForPdf = if (batchUris.isNotEmpty()) {
+                                                batchUris.map { (uri, _) -> ImageIO.decodeFull(context.contentResolver, uri) }
+                                            } else {
+                                                listOf(workingBitmap ?: return@launch)
+                                            }
+                                            val pdfBytes = PdfExporter.exportToPdf(bitmapsForPdf)
+                                            val name = "Croply_${System.currentTimeMillis()}.pdf"
+                                            val res = outputProvider.writeBytes(name, "application/pdf", pdfBytes)
+                                            batchStatus = "Saved PDF (${bitmapsForPdf.size} page${if (bitmapsForPdf.size == 1) "" else "s"})"
+                                            toast = saveToastMessage(res, outputProvider.displayPath)
+                                        } else if (batchUris.isNotEmpty()) {
+                                            var savedCount = 0
+                                            batchUris.forEachIndexed { idx, (uri, origName) ->
+                                                val bmp = ImageIO.decodeFull(context.contentResolver, uri)
+                                                val bytes = ImageOptimizer.compress(bmp, quality.toInt(), selectedFormat, cacheDir = context.cacheDir)
+                                                val base = origName.substringBeforeLast('.')
+                                                val res = outputProvider.writeBytes("${base}_ge.${selectedFormat.extension}", selectedFormat.mimeType, bytes)
+                                                if (res is SaveResult.Success) savedCount++
+                                                batchProgress = (idx + 1).toFloat() / batchUris.size.coerceAtLeast(1)
+                                            }
+                                            batchStatus = "Saved $savedCount/${batchUris.size} to ${outputProvider.displayPath}"
+                                            toast = "Batch saved ($savedCount files)"
+                                        } else {
+                                            val bmp = workingBitmap ?: return@launch
+                                            val bytes = ImageOptimizer.compress(bmp, quality.toInt(), selectedFormat, cacheDir = context.cacheDir)
+                                            val name = "Croply_${tool.id}_${System.currentTimeMillis()}.${selectedFormat.extension}"
+                                            val res = outputProvider.writeBytes(name, selectedFormat.mimeType, bytes)
+                                            toast = saveToastMessage(res, outputProvider.displayPath)
+                                        }
+                                    }
+
+                                    "collage" -> {
+                                        val rendered = CollageRenderer.render(
+                                            template = selectedTemplate,
+                                            bitmaps = collageBitmaps,
+                                            transforms = collageTransforms,
+                                            gapPx = collageGap.toInt(),
+                                            shape = collageShape,
+                                        )
+                                        val bytes = ImageIO.encodeClean(rendered, OutputFormat.PNG, quality = 100, cacheDir = context.cacheDir)
+                                        val name = "Croply_collage_${System.currentTimeMillis()}.png"
+                                        val res = outputProvider.writeBytes(name, OutputFormat.PNG.mimeType, bytes)
+                                        toast = saveToastMessage(res, outputProvider.displayPath)
+                                    }
+
+                                    "crop_rotate" -> {
+                                        val src = selectedUri?.let { ImageIO.decodeFull(context.contentResolver, it) } ?: previewBitmap ?: return@launch
+                                        val totalAngle = rotationBase + rotationFine
+                                        val rotated = if (totalAngle % 360f != 0f) TransformProcessor.rotate(src, totalAngle) else src
+                                        val outBmp = when {
+                                            cropSubMode == "distort" -> TransformProcessor.applyPerspectiveDistort(
+                                                bitmap = rotated,
+                                                tl = distTl,
+                                                tr = distTr,
+                                                br = distBr,
+                                                bl = distBl,
+                                            )
+                                            cropSubMode == "free" -> TransformProcessor.cropFreeRect(
+                                                bitmap = rotated,
+                                                leftNorm = freeLeft,
+                                                topNorm = freeTop,
+                                                rightNorm = freeRight,
+                                                bottomNorm = freeBottom,
+                                            )
+                                            passportMode -> TransformProcessor.passportOutput(
+                                                bitmap = rotated,
+                                                preset = selectedPassport,
+                                                fitWithoutCrop = fitToRatioMode,
+                                                zoom = cropZoom,
+                                                panXNorm = cropPanX,
+                                                panYNorm = cropPanY,
+                                            )
+                                            fitToRatioMode -> {
+                                                val w = 1600
+                                                val h = (w / selectedRatio.second).toInt().coerceAtLeast(1)
+                                                TransformProcessor.fitToRatio(
+                                                    bitmap = rotated,
+                                                    targetWidth = w,
+                                                    targetHeight = h,
+                                                    zoom = cropZoom,
+                                                    panXNorm = cropPanX,
+                                                    panYNorm = cropPanY,
+                                                )
+                                            }
+                                            else -> {
+                                                val w = 1600
+                                                val h = (w / selectedRatio.second).toInt().coerceAtLeast(1)
+                                                TransformProcessor.cropWithTransform(
+                                                    bitmap = rotated,
+                                                    targetWidth = w,
+                                                    targetHeight = h,
+                                                    zoom = cropZoom,
+                                                    panXNorm = cropPanX,
+                                                    panYNorm = cropPanY,
+                                                )
+                                            }
+                                        }
+                                        val bytes = ImageIO.encodeClean(outBmp, OutputFormat.JPEG, quality = if (passportMode) 95 else 92, dpi300 = passportMode, cacheDir = context.cacheDir)
+                                        val name = "Croply_${if (passportMode) "passport" else "crop"}_${System.currentTimeMillis()}.jpg"
+                                        val res = outputProvider.writeBytes(name, OutputFormat.JPEG.mimeType, bytes)
+                                        toast = saveToastMessage(res, outputProvider.displayPath)
+                                    }
+
+                                    "cut_merge" -> {
+                                        val src = previewBitmap ?: return@launch
+                                        pushBitmapUndo(workingBitmap)
+                                        val outBmp = CutAndMerge.apply(
+                                            source = src,
+                                            direction = cutDirection,
+                                            mode = cutMode,
+                                            cutPos1 = cutStart,
+                                            cutPos2 = cutEnd,
+                                            trimStart = trimStart,
+                                            trimEnd = trimEnd,
+                                        )
+                                        workingBitmap = outBmp
+                                        showMergedCutPreview = true
+                                        val bytes = ImageIO.encodeClean(outBmp, OutputFormat.PNG, quality = 100, cacheDir = context.cacheDir)
+                                        val name = "Croply_cutmerge_${System.currentTimeMillis()}.png"
+                                        val res = outputProvider.writeBytes(name, OutputFormat.PNG.mimeType, bytes)
+                                        toast = saveToastMessage(res, outputProvider.displayPath)
+                                    }
+
+                                    "adjust" -> {
+                                        val src = selectedUri?.let { ImageIO.decodeFull(context.contentResolver, it) } ?: previewBitmap ?: return@launch
+                                        val edited = AdjustmentsProcessor.apply(
+                                            src,
+                                            AdjustmentParams(
+                                                exposure = exposure,
+                                                contrast = contrast,
+                                                highlights = highlights,
+                                                shadows = shadows,
+                                                saturation = saturation,
+                                                vibrance = vibrance,
+                                                temperature = temperature,
+                                                tint = tint,
+                                                sharpness = sharpness,
+                                                clarity = clarity,
+                                                vignette = vignette,
+                                            ),
+                                            filterChain = if (selectedFilter.id == "original") emptyList() else listOf(selectedFilter),
+                                            isPreview = false,
+                                        )
+                                        val bytes = ImageIO.encodeClean(edited, selectedFormat, quality.toInt(), cacheDir = context.cacheDir)
+                                        val name = "Croply_adjust_${System.currentTimeMillis()}.${selectedFormat.extension}"
+                                        val res = outputProvider.writeBytes(name, selectedFormat.mimeType, bytes)
+                                        toast = saveToastMessage(res, outputProvider.displayPath)
+                                    }
+
+                                    "watermark" -> {
+                                        val src = previewBitmap ?: workingBitmap ?: return@launch
+                                        val wmColInt = when (watermarkColorName) {
+                                            "Black" -> AndroidColor.BLACK
+                                            "Navy" -> AndroidColor.rgb(22, 38, 63)
+                                            "Red" -> AndroidColor.rgb(220, 38, 38)
+                                            else -> AndroidColor.WHITE
+                                        }
+                                        val baked = WatermarkProcessor.applyTextWatermark(
+                                            source = src,
+                                            text = watermarkText,
+                                            alpha = watermarkAlpha.toInt(),
+                                            textSizeRatio = watermarkSize,
+                                            position = watermarkPosition,
+                                            colorArgb = wmColInt,
+                                        )
+                                        val bytes = ImageIO.encodeClean(baked, OutputFormat.PNG, quality = 100, cacheDir = context.cacheDir)
+                                        val name = "Croply_watermark_${System.currentTimeMillis()}.png"
+                                        val res = outputProvider.writeBytes(name, OutputFormat.PNG.mimeType, bytes)
+                                        toast = saveToastMessage(res, outputProvider.displayPath)
+                                    }
+
+                                    "signature" -> {
+                                        val sg = sigLayer
+                                        val outBmp = if (sigPlaceMode && previewBitmap != null && sg != null) {
+                                            LayersRenderer.composite(previewBitmap, listOf(sg))
+                                        } else {
+                                            SignatureRenderer.renderTransparent(sigStrokes.toList())
+                                        }
+                                        val bytes = ImageIO.encodeClean(outBmp, OutputFormat.PNG, quality = 100, cacheDir = context.cacheDir)
+                                        val name = "Croply_${if (sigPlaceMode) "signed" else "signature"}_${System.currentTimeMillis()}.png"
+                                        val res = outputProvider.writeBytes(name, OutputFormat.PNG.mimeType, bytes)
+                                        toast = saveToastMessage(res, outputProvider.displayPath)
+                                    }
+
+                                    "layers" -> {
+                                        val comp = LayersRenderer.composite(
+                                            background = previewBitmap,
+                                            layers = layerObjects.toList(),
+                                        )
+                                        workingBitmap = comp
+                                        val bytes = ImageIO.encodeClean(comp, OutputFormat.PNG, quality = 100, cacheDir = context.cacheDir)
+                                        val name = "Croply_layers_${System.currentTimeMillis()}.png"
+                                        val res = outputProvider.writeBytes(name, OutputFormat.PNG.mimeType, bytes)
+                                        toast = saveToastMessage(res, outputProvider.displayPath)
+                                    }
+
+                                    "draw" -> {
+                                        val src = workingBitmap ?: previewBitmap ?: return@launch
+                                        val rendered = TableAndDrawRenderer.renderStrokes(src, drawStrokes.toList())
+                                        // Keep workingBitmap unbaked so strokes stay editable/undoable without double-rendering
+                                        val bytes = ImageIO.encodeClean(rendered, OutputFormat.PNG, quality = 100, cacheDir = context.cacheDir)
+                                        val name = "Croply_draw_${System.currentTimeMillis()}.png"
+                                        val res = outputProvider.writeBytes(name, OutputFormat.PNG.mimeType, bytes)
+                                        toast = saveToastMessage(res, outputProvider.displayPath)
+                                    }
+
+                                    "retouch" -> {
+                                        val src = previewBitmap ?: workingBitmap ?: return@launch
+                                        val rendered = RetouchProcessor.apply(
+                                            source = src,
+                                            smoothSkin = retouchSmooth,
+                                            whitenTeeth = retouchWhiten,
+                                            reduceRedEye = retouchRedEye,
+                                            portraitBoost = retouchBoost,
+                                            removeBlemishes = retouchBlemish,
+                                        )
+                                        workingBitmap = rendered
+                                        val bytes = ImageIO.encodeClean(rendered, OutputFormat.PNG, quality = 100, cacheDir = context.cacheDir)
+                                        val name = "Croply_retouch_${System.currentTimeMillis()}.png"
+                                        val res = outputProvider.writeBytes(name, OutputFormat.PNG.mimeType, bytes)
+                                        toast = saveToastMessage(res, outputProvider.displayPath)
+                                    }
+
+                                    "stamp_editor" -> {
+                                        val st = stampOverlay
+                                        val outBmp = if (stampPasteMode && previewBitmap != null && st != null) {
+                                            LayersRenderer.composite(previewBitmap, listOf(st))
+                                        } else {
+                                            extractedStamp?.bitmap ?: workingBitmap ?: previewBitmap ?: return@launch
+                                        }
+                                        val bytes = ImageIO.encodeClean(outBmp, OutputFormat.PNG, quality = 100, cacheDir = context.cacheDir)
+                                        val name = "Croply_stamp_${System.currentTimeMillis()}.png"
+                                        val res = outputProvider.writeBytes(name, OutputFormat.PNG.mimeType, bytes)
+                                        toast = saveToastMessage(res, outputProvider.displayPath)
+                                    }
+
+                                else -> {
+                                        val bmp = workingBitmap ?: return@launch
+                                        val fmt = OutputFormat.PNG
+                                        val bytes = ImageIO.encodeClean(bmp, fmt, quality = 100, cacheDir = context.cacheDir)
+                                        val name = "Croply_${tool.id}_${System.currentTimeMillis()}.${fmt.extension}"
+                                        val res = outputProvider.writeBytes(name, fmt.mimeType, bytes)
+                                        toast = saveToastMessage(res, outputProvider.displayPath)
+                                    }
+                                }
+                            } catch (e: Throwable) {
+                                toast = "Error: ${e.message ?: "Failed"}"
+                            } finally {
+                                isBusy = false
+                            }
+                        }
+                    },
+                ) {
+                    if (isBusy) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = palette.accentSky)
+                    }
+
+                    // === PINNED LAYOUT FOR TEXT EDITOR (image stays STILL while scrolling controls) ===
+                    if (tool.id == "text_editor") {
+                        val editorColors = remember {
+                            listOf(
+                                "Black" to AndroidColor.BLACK,
+                                "White" to AndroidColor.WHITE,
+                                "Red" to AndroidColor.rgb(220, 48, 48),
+                                "Blue" to AndroidColor.rgb(25, 118, 210),
+                            )
+                        }
+                        val selectedColorInt = editorColors.firstOrNull { it.first == editorColorName }?.second ?: AndroidColor.BLACK
+                        GlassPill(
+                            text = if (selectedUri == null) "Pick Image" else "Change Image",
+                            onClick = { singlePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                        )
+                        (workingBitmap ?: previewBitmap)?.let { bmp ->
+                            ZoomableCompareImageView(
+                                editedBitmap = bmp,
+                                originalBitmap = previewBitmap,
+                                height = 220.dp,
+                                contentDescription = "Text Editor preview",
+                            )
+                        }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            ScrollablePillRow {
+                                GlassChip("Text & Formatting", editorSubTab == "text", { editorSubTab = "text" })
+                                GlassChip("Table Creator", editorSubTab == "table", { editorSubTab = "table" })
+                            }
+                            if (editorSubTab == "table") {
+                                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                                    Text("Rows: $tableRows  •  Columns: $tableCols", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.primaryInk)
+                                    Text("Rows", fontSize = 11.sp, color = palette.secondaryInk)
+                                    Slider(value = tableRows.toFloat(), onValueChange = { tableRows = it.toInt().coerceIn(1, 8) }, valueRange = 1f..8f)
+                                    Text("Columns", fontSize = 11.sp, color = palette.secondaryInk)
+                                    Slider(value = tableCols.toFloat(), onValueChange = { tableCols = it.toInt().coerceIn(1, 6) }, valueRange = 1f..6f)
+                                    OutlinedTextField(
+                                        value = tableCellsCsv,
+                                        onValueChange = { tableCellsCsv = it },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        label = { Text("Table cells (comma-separated, row by row)") },
+                                        minLines = 2,
+                                        maxLines = 4,
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                    Text("Table width: ${(tableWidth * 100).toInt()}%", fontSize = 11.sp, color = palette.primaryInk)
+                                    Slider(value = tableWidth, onValueChange = { tableWidth = it }, valueRange = 0.25f..0.96f)
+                                    Text("Horizontal X: ${(tablePosX * 100).toInt()}%", fontSize = 11.sp, color = palette.primaryInk)
+                                    Slider(value = tablePosX, onValueChange = { tablePosX = it }, valueRange = 0.1f..0.9f)
+                                    Text("Vertical Y: ${(tablePosY * 100).toInt()}%", fontSize = 11.sp, color = palette.primaryInk)
+                                    Slider(value = tablePosY, onValueChange = { tablePosY = it }, valueRange = 0.1f..0.9f)
+                                    Spacer(Modifier.height(6.dp))
+                                    GlassPill("Apply Table to Base", accented = true, onClick = {
+                                        val src = workingBitmap ?: previewBitmap ?: return@GlassPill
+                                        pushBitmapUndo(previewBitmap)
+                                        previewBitmap = src
+                                        editorSubTab = "text"
+                                        editorTextInput = ""
+                                        editorPageLayout = "Original"
+                                        toast = "Table baked into image"
+                                    })
+                                }
+                            } else {
+                                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                                    ScrollablePillRow {
+                                        GlassPill("Detect Text", accented = true, onClick = {
+                                            val src = previewBitmap ?: return@GlassPill
+                                            scope.launch {
+                                                isBusy = true
+                                                val ocr = OcrEngine()
+                                                try {
+                                                    val res = ocr.recognize(src)
+                                                    editorBlocks = res.blocks.filter { it.boundingBox != null }
+                                                    selectedBlockIdx = if (editorBlocks.isNotEmpty()) 0 else -1
+                                                    val first = editorBlocks.firstOrNull()
+                                                    editorTextInput = first?.text ?: ""
+                                                    first?.boundingBox?.let { rect ->
+                                                        editorDetectedFont = TextPrivacyProcessor.detectFontStyle(src, rect)
+                                                        editorPosX = (rect.centerX().toFloat() / src.width.coerceAtLeast(1)).coerceIn(0.05f, 0.95f)
+                                                        editorPosY = (rect.centerY().toFloat() / src.height.coerceAtLeast(1)).coerceIn(0.05f, 0.95f)
+                                                        editorTextSize = (rect.height().toFloat() * 0.72f).coerceIn(16f, 140f)
+                                                    }
+                                                    toast = if (editorBlocks.isEmpty()) "No text found — type below to add new text" else "Found ${editorBlocks.size} blocks (font: $editorDetectedFont)"
+                                                } catch (e: Throwable) {
+                                                    toast = "OCR error: ${e.message ?: "Failed"}"
+                                                } finally {
+                                                    ocr.close()
+                                                    isBusy = false
+                                                }
+                                            }
+                                        })
+                                        GlassPill("Add New Text Mode", onClick = {
+                                            selectedBlockIdx = -1
+                                            editorTextInput = ""
+                                            toast = "Type text and adjust X/Y sliders below"
+                                        })
+                                    }
+                                    if (editorBlocks.isNotEmpty()) {
+                                        Spacer(Modifier.height(8.dp))
+                                        Text("Tap detected text (auto-detects font style):", fontSize = 11.sp, color = palette.secondaryInk)
+                                        Spacer(Modifier.height(4.dp))
+                                        ScrollablePillRow {
+                                            editorBlocks.forEachIndexed { idx, blk ->
+                                                GlassChip(
+                                                    label = blk.text.replace("
+", " ").take(18),
+                                                    selected = selectedBlockIdx == idx,
+                                                    onClick = {
+                                                        selectedBlockIdx = idx
+                                                        editorTextInput = blk.text.replace("
+", " ")
+                                                        val src = previewBitmap
+                                                        val rect = blk.boundingBox
+                                                        if (src != null && rect != null) {
+                                                            scope.launch {
+                                                                editorDetectedFont = TextPrivacyProcessor.detectFontStyle(src, rect)
+                                                            }
+                                                            editorPosX = (rect.centerX().toFloat() / src.width.coerceAtLeast(1)).coerceIn(0.05f, 0.95f)
+                                                            editorPosY = (rect.centerY().toFloat() / src.height.coerceAtLeast(1)).coerceIn(0.05f, 0.95f)
+                                                            editorTextSize = (rect.height().toFloat() * 0.72f).coerceIn(16f, 140f)
+                                                        }
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Spacer(Modifier.height(8.dp))
+                                    OutlinedTextField(
+                                        value = editorFindKeyword,
+                                        onValueChange = { editorFindKeyword = it },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        label = { Text("Find specific text to remove or replace") },
+                                        singleLine = true,
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                    OutlinedTextField(
+                                        value = editorTextInput,
+                                        onValueChange = { editorTextInput = it },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        label = { Text(if (selectedBlockIdx >= 0 || editorFindKeyword.isNotBlank()) "Replacement text" else "New text to add") },
+                                        singleLine = false,
+                                        maxLines = 3,
+                                    )
+                                    if (editorFindKeyword.isNotBlank()) {
+                                        Spacer(Modifier.height(6.dp))
+                                        ScrollablePillRow {
+                                            GlassPill("Find & Remove", onClick = {
+                                                val src = previewBitmap ?: return@GlassPill
+                                                scope.launch {
+                                                    isBusy = true
+                                                    val ocr = OcrEngine()
+                                                    try {
+                                                        val blks = if (editorBlocks.isNotEmpty()) editorBlocks else ocr.recognize(src).blocks
+                                                        pushBitmapUndo(src)
+                                                        val erased = TextPrivacyProcessor.eraseByKeyword(src, blks, editorFindKeyword)
+                                                        previewBitmap = erased
+                                                        workingBitmap = erased
+                                                        toast = "Removed '$editorFindKeyword'"
+                                                    } catch (e: Throwable) {
+                                                        toast = "Error: ${e.message ?: "Failed"}"
+                                                    } finally {
+                                                        ocr.close()
+                                                        isBusy = false
+                                                    }
+                                                }
+                                            })
+                                            GlassPill("Find & Replace", accented = true, onClick = {
+                                                val src = previewBitmap ?: return@GlassPill
+                                                scope.launch {
+                                                    isBusy = true
+                                                    val ocr = OcrEngine()
+                                                    try {
+                                                        val blks = if (editorBlocks.isNotEmpty()) editorBlocks else ocr.recognize(src).blocks
+                                                        pushBitmapUndo(src)
+                                                        val replaced = TextPrivacyProcessor.replaceByKeyword(src, blks, editorFindKeyword, editorTextInput, selectedColorInt, editorTextSize)
+                                                        previewBitmap = replaced
+                                                        workingBitmap = replaced
+                                                        toast = "Replaced '$editorFindKeyword'"
+                                                    } catch (e: Throwable) {
+                                                        toast = "Error: ${e.message ?: "Failed"}"
+                                                    } finally {
+                                                        ocr.close()
+                                                        isBusy = false
+                                                    }
+                                                }
+                                            })
+                                        }
+                                    }
+                                    Spacer(Modifier.height(8.dp))
+                                    Text("Font style (detected: $editorDetectedFont):", fontSize = 11.sp, color = palette.secondaryInk)
+                                    ScrollablePillRow {
+                                        listOf("Auto", "Sans", "Serif", "Mono", "Bold", "Cursive").forEach { fs ->
+                                            GlassChip(fs, editorFontStyle == fs, { editorFontStyle = fs })
+                                        }
+                                    }
+                                    Spacer(Modifier.height(6.dp))
+                                    ScrollablePillRow {
+                                        editorColors.forEach { (name, _) ->
+                                            GlassChip(name, editorColorName == name, { editorColorName = name })
+                                        }
+                                    }
+                                    Spacer(Modifier.height(6.dp))
+                                    Text("Font size: ${editorTextSize.toInt()} px", fontSize = 12.sp, color = palette.primaryInk)
+                                    Slider(value = editorTextSize, onValueChange = { editorTextSize = it }, valueRange = 16f..140f)
+                                    Text("Horizontal position (X): ${(editorPosX * 100).toInt()}%", fontSize = 12.sp, color = palette.primaryInk)
+                                    Slider(value = editorPosX, onValueChange = { editorPosX = it }, valueRange = 0.05f..0.95f)
+                                    Text("Vertical position (Y): ${(editorPosY * 100).toInt()}%", fontSize = 12.sp, color = palette.primaryInk)
+                                    Slider(value = editorPosY, onValueChange = { editorPosY = it }, valueRange = 0.05f..0.95f)
+                                    Spacer(Modifier.height(8.dp))
+                                    Text("Image Formatting", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.primaryInk)
+                                    Text("Alignment", fontSize = 11.sp, color = palette.secondaryInk)
+                                    ScrollablePillRow {
+                                        listOf("Left", "Center", "Right").forEach { al ->
+                                            GlassChip(al, editorAlignment == al, { editorAlignment = al })
+                                        }
+                                    }
+                                    Text("Page layout", fontSize = 11.sp, color = palette.secondaryInk)
+                                    ScrollablePillRow {
+                                        listOf("Original", "Portrait", "Landscape", "Square").forEach { pl ->
+                                            GlassChip(pl, editorPageLayout == pl, { editorPageLayout = pl })
+                                        }
+                                    }
+                                    Text("Margins: ${editorMargin.toInt()} px", fontSize = 11.sp, color = palette.primaryInk)
+                                    Slider(value = editorMargin, onValueChange = { editorMargin = it }, valueRange = 0f..120f)
+                                    Text("Line spacing: ${"%.1f".format(editorLineSpacing)}×", fontSize = 11.sp, color = palette.primaryInk)
+                                    Slider(value = editorLineSpacing, onValueChange = { editorLineSpacing = it }, valueRange = 0.9f..2.2f)
+                                    Spacer(Modifier.height(8.dp))
+                                    ScrollablePillRow {
+                                        GlassPill("Commit Edit", accented = true, onClick = {
+                                            val cur = workingBitmap ?: return@GlassPill
+                                            pushBitmapUndo(previewBitmap)
+                                            previewBitmap = cur
+                                            editorTextInput = ""
+                                            selectedBlockIdx = -1
+                                            editorPageLayout = "Original"
+                                            toast = "Committed text edit"
+                                        })
+                                        if (selectedBlockIdx >= 0) {
+                                            GlassPill("Remove Block", onClick = {
+                                                val src = previewBitmap ?: return@GlassPill
+                                                val targetRect = editorBlocks.getOrNull(selectedBlockIdx)?.boundingBox ?: return@GlassPill
+                                                scope.launch {
+                                                    isBusy = true
+                                                    try {
+                                                        pushBitmapUndo(src)
+                                                        val erased = TextPrivacyProcessor.eraseRegions(src, listOf(targetRect), paddingPx = 5)
+                                                        previewBitmap = erased
+                                                        workingBitmap = erased
+                                                        toast = "Removed text block"
+                                                    } catch (e: Throwable) {
+                                                        toast = "Error: ${e.message ?: "Failed"}"
+                                                    } finally {
+                                                        isBusy = false
+                                                    }
+                                                }
+                                            })
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else if (tool.id == "retouch") {
+                        GlassPill(
+                            text = if (selectedUri == null) "Pick Portrait" else "Change Portrait",
+                            onClick = { singlePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                        )
+                        (workingBitmap ?: previewBitmap)?.let { bmp ->
+                            ZoomableCompareImageView(
+                                editedBitmap = bmp,
+                                originalBitmap = previewBitmap,
+                                height = 240.dp,
+                                contentDescription = "Photo retouch preview",
+                            )
+                        }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                                Text("Remove blemishes: ${(retouchBlemish * 100).toInt()}%", fontSize = 12.sp, color = palette.primaryInk)
+                                Slider(value = retouchBlemish, onValueChange = { retouchBlemish = it }, valueRange = 0f..1f)
+                                Text("Smooth skin: ${(retouchSmooth * 100).toInt()}%", fontSize = 12.sp, color = palette.primaryInk)
+                                Slider(value = retouchSmooth, onValueChange = { retouchSmooth = it }, valueRange = 0f..1f)
+                                Text("Whiten teeth: ${(retouchWhiten * 100).toInt()}%", fontSize = 12.sp, color = palette.primaryInk)
+                                Slider(value = retouchWhiten, onValueChange = { retouchWhiten = it }, valueRange = 0f..1f)
+                                Text("Portrait boost: ${(retouchBoost * 100).toInt()}%", fontSize = 12.sp, color = palette.primaryInk)
+                                Slider(value = retouchBoost, onValueChange = { retouchBoost = it }, valueRange = 0f..1f)
+                                Spacer(Modifier.height(6.dp))
+                                ScrollablePillRow {
+                                    GlassChip("Reduce Red-Eye", retouchRedEye, { retouchRedEye = !retouchRedEye })
+                                    GlassPill("Reset", onClick = {
+                                        retouchSmooth = 0f
+                                        retouchWhiten = 0f
+                                        retouchRedEye = false
+                                        retouchBoost = 0f
+                                        retouchBlemish = 0f
+                                    })
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                Text("Hold the preview to compare original vs. retouched.", fontSize = 11.sp, color = palette.secondaryInk)
+                            }
+                        }
+                    } else if (tool.id == "layers") {
+                        ScrollablePillRow {
+                            GlassPill(
+                                text = if (selectedUri == null) "Pick Base" else "Change Base",
+                                onClick = { singlePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                            )
+                            GlassPill("Add Layer", accented = true, onClick = {
+                                layerPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            })
+                        }
+                        (workingBitmap ?: previewBitmap)?.let { bmp ->
+                            ZoomableCompareImageView(
+                                editedBitmap = bmp,
+                                originalBitmap = previewBitmap,
+                                height = 220.dp,
+                                contentDescription = "Layers preview",
+                            )
+                        }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                                if (layerObjects.isEmpty()) {
+                                    Text("Tap 'Add Layer' to place images on top of your canvas.", fontSize = 12.sp, color = palette.secondaryInk)
+                                } else {
+                                    ScrollablePillRow {
+                                        layerObjects.forEachIndexed { idx, obj ->
+                                            GlassChip(
+                                                label = "${if (obj.visible) "" else "🙈 "}${if (obj.locked) "🔒 " else ""}${obj.name}",
+                                                selected = selectedLayerIdx == idx,
+                                                onClick = { selectedLayerIdx = idx },
+                                            )
+                                        }
+                                    }
+                                    val activeLayer = layerObjects.getOrNull(selectedLayerIdx)
+                                    if (activeLayer != null) {
+                                        Spacer(Modifier.height(8.dp))
+                                        ScrollablePillRow {
+                                            GlassChip(if (activeLayer.visible) "Hide" else "Show", !activeLayer.visible, {
+                                                layerObjects[selectedLayerIdx] = activeLayer.copy(visible = !activeLayer.visible)
+                                            })
+                                            GlassChip(if (activeLayer.locked) "Unlock" else "Lock", activeLayer.locked, {
+                                                layerObjects[selectedLayerIdx] = activeLayer.copy(locked = !activeLayer.locked)
+                                            })
+                                            GlassChip("Forward", false, {
+                                                if (selectedLayerIdx < layerObjects.lastIndex) {
+                                                    val tmp = layerObjects[selectedLayerIdx]
+                                                    layerObjects[selectedLayerIdx] = layerObjects[selectedLayerIdx + 1]
+                                                    layerObjects[selectedLayerIdx + 1] = tmp
+                                                    selectedLayerIdx++
+                                                }
+                                            })
+                                            GlassChip("Back", false, {
+                                                if (selectedLayerIdx > 0) {
+                                                    val tmp = layerObjects[selectedLayerIdx]
+                                                    layerObjects[selectedLayerIdx] = layerObjects[selectedLayerIdx - 1]
+                                                    layerObjects[selectedLayerIdx - 1] = tmp
+                                                    selectedLayerIdx--
+                                                }
+                                            })
+                                            GlassChip("Duplicate", false, {
+                                                val copy = activeLayer.copy(id = "layer_${System.currentTimeMillis()}", name = "${activeLayer.name}*", xNorm = (activeLayer.xNorm + 0.08f).coerceAtMost(0.95f))
+                                                layerObjects.add(copy)
+                                                selectedLayerIdx = layerObjects.lastIndex
+                                            })
+                                            GlassChip("Delete", false, {
+                                                layerObjects.removeAt(selectedLayerIdx)
+                                                selectedLayerIdx = (selectedLayerIdx - 1).coerceAtLeast(if (layerObjects.isEmpty()) -1 else 0)
+                                            })
+                                        }
+                                        if (!activeLayer.locked) {
+                                            Text("Opacity: ${(activeLayer.alpha * 100).toInt()}%", fontSize = 11.sp, color = palette.primaryInk)
+                                            Slider(value = activeLayer.alpha, onValueChange = { layerObjects[selectedLayerIdx] = activeLayer.copy(alpha = it) }, valueRange = 0.05f..1f)
+                                            Text("Size: ${(activeLayer.scale * 100).toInt()}%", fontSize = 11.sp, color = palette.primaryInk)
+                                            Slider(value = activeLayer.scale, onValueChange = { layerObjects[selectedLayerIdx] = activeLayer.copy(scale = it) }, valueRange = 0.1f..1.8f)
+                                            Text("Rotate: ${activeLayer.rotationDegrees.toInt()}°", fontSize = 11.sp, color = palette.primaryInk)
+                                            Slider(value = activeLayer.rotationDegrees, onValueChange = { layerObjects[selectedLayerIdx] = activeLayer.copy(rotationDegrees = it) }, valueRange = -180f..180f)
+                                            Text("Horizontal X: ${(activeLayer.xNorm * 100).toInt()}%", fontSize = 11.sp, color = palette.primaryInk)
+                                            Slider(value = activeLayer.xNorm, onValueChange = { layerObjects[selectedLayerIdx] = activeLayer.copy(xNorm = it) }, valueRange = 0.05f..0.95f)
+                                            Text("Vertical Y: ${(activeLayer.yNorm * 100).toInt()}%", fontSize = 11.sp, color = palette.primaryInk)
+                                            Slider(value = activeLayer.yNorm, onValueChange = { layerObjects[selectedLayerIdx] = activeLayer.copy(yNorm = it) }, valueRange = 0.05f..0.95f)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else if (tool.id == "adjust") {
+                        GlassPill(
+                            text = if (selectedUri == null) "Pick Image" else "Change Image",
+                            onClick = { singlePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                        )
+                        (workingBitmap ?: previewBitmap)?.let { bmp ->
+                            CompareImageView(
+                                editedBitmap = bmp,
+                                originalBitmap = previewBitmap,
+                                height = 240.dp,
+                                liveColorFilter = liveAdjustColorFilter,
+                                vignetteStrength = vignette,
+                                contentDescription = "Adjust preview",
+                            )
+                        }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                                Text("Filters", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.primaryInk)
+                                Spacer(Modifier.height(6.dp))
+                                ScrollablePillRow {
+                                    FilterLibrary.presets.forEach { preset ->
+                                        GlassChip(
+                                            label = preset.name,
+                                            selected = selectedFilter.id == preset.id,
+                                            onClick = {
+                                                pushAdjustUndo()
+                                                selectedFilter = preset
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                                AdjustSlider("Exposure", exposure, -1f..1f, onStart = { pushAdjustUndo() }) { exposure = it }
+                                AdjustSlider("Contrast", contrast, -1f..1f, onStart = { pushAdjustUndo() }) { contrast = it }
+                                AdjustSlider("Highlights", highlights, -1f..1f, onStart = { pushAdjustUndo() }) { highlights = it }
+                                AdjustSlider("Shadows", shadows, -1f..1f, onStart = { pushAdjustUndo() }) { shadows = it }
+                                AdjustSlider("Saturation", saturation, -1f..1f, onStart = { pushAdjustUndo() }) { saturation = it }
+                                AdjustSlider("Vibrance", vibrance, -1f..1f, onStart = { pushAdjustUndo() }) { vibrance = it }
+                                AdjustSlider("Temperature", temperature, -1f..1f, onStart = { pushAdjustUndo() }) { temperature = it }
+                                AdjustSlider("Tint", tint, -1f..1f, onStart = { pushAdjustUndo() }) { tint = it }
+                                AdjustSlider("Sharpness", sharpness, 0f..1f, onStart = { pushAdjustUndo() }) { sharpness = it }
+                                AdjustSlider("Clarity", clarity, 0f..1f, onStart = { pushAdjustUndo() }) { clarity = it }
+                                AdjustSlider("Vignette", vignette, 0f..1f, onStart = { pushAdjustUndo() }) { vignette = it }
+                                Spacer(Modifier.height(6.dp))
+                                GlassPill("Reset All", onClick = {
+                                    pushAdjustUndo()
+                                    exposure = 0f; contrast = 0f; highlights = 0f; shadows = 0f
+                                    saturation = 0f; vibrance = 0f; temperature = 0f; tint = 0f
+                                    sharpness = 0f; clarity = 0f; vignette = 0f
+                                    selectedFilter = FilterLibrary.presets.first()
+                                })
+                            }
+                        }
+                    } else {
+                        // === ALL OTHER TOOLS (zero FlowRow for rock-solid Compose stability) ===
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            when (tool.id) {
+                                "collage" -> {
+                                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                                        Text("1. Choose number of images", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.primaryInk)
+                                        Spacer(Modifier.height(8.dp))
+                                        ScrollablePillRow {
+                                            listOf(2, 3, 4, 5).forEach { count ->
+                                                GlassChip("$count", selected = collageCount == count, onClick = {
+                                                    collageCount = count
+                                                    collageBitmaps.clear()
+                                                    collageTransforms.clear()
+                                                })
+                                            }
+                                            GlassChip("Horizontal", selected = collageOrientation == CollageOrientation.HORIZONTAL, onClick = {
+                                                collageOrientation = CollageOrientation.HORIZONTAL
+                                            })
+                                            GlassChip("Vertical", selected = collageOrientation == CollageOrientation.VERTICAL, onClick = {
+                                                collageOrientation = CollageOrientation.VERTICAL
+                                            })
+                                        }
+                                        Spacer(Modifier.height(10.dp))
+                                        ScrollablePillRow {
+                                            GlassPill(
+                                                text = "Select up to $collageCount Images",
+                                                onClick = { collagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                                                accented = true,
+                                            )
+                                            if (collageBitmaps.isNotEmpty()) {
+                                                GlassPill("Reset Tiles", onClick = {
+                                                    for (i in collageTransforms.indices) collageTransforms[i] = CollageCellTransform()
+                                                    toast = "Reset tile zoom, pan & rotation"
+                                                })
+                                            }
+                                        }
+                                    }
+                                }
+
+                                "batch_rename" -> {
+                                    GlassPill(
+                                        text = if (batchUris.isEmpty()) "Select Images to Rename" else "Change Selection (${batchUris.size})",
+                                        onClick = { batchPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                                        accented = true,
+                                    )
+                                }
+
+                                "signature" -> {
+                                    Text(
+                                        "Draw your signature below — exports as a crisp transparent PNG.",
+                                        fontSize = 12.sp,
+                                        color = palette.secondaryInk,
+                                    )
+                                }
+
+                                "compress", "convert" -> {
+                                    ScrollablePillRow {
+                                        GlassPill("Pick Image", onClick = {
+                                            batchUris.clear()
+                                            singlePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                        })
+                                        GlassPill("Pick Batch", onClick = {
+                                            batchPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                        })
+                                    }
+                                }
+
+                                else -> {
+                                    GlassPill(
+                                        text = if (selectedUri == null) "Pick Image" else "Change Image",
+                                        onClick = { singlePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                                    )
+                                }
+                            }
+
+                            when (tool.id) {
+                                "collage" -> {
+                                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                                        Text("Templates", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.primaryInk)
+                                        Spacer(Modifier.height(6.dp))
+                                        ScrollablePillRow {
+                                            availableTemplates.forEach { tpl ->
+                                                GlassChip(tpl.name, selected = selectedTemplate.id == tpl.id, onClick = { selectedTemplate = tpl })
+                                            }
+                                        }
+                                        Spacer(Modifier.height(6.dp))
+                                        Spacer(Modifier.height(6.dp))
+                                        Text("Shape", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.primaryInk)
+                                        Spacer(Modifier.height(4.dp))
+                                        ScrollablePillRow {
+                                            CollageShape.entries.forEach { sh ->
+                                                GlassChip(sh.label, selected = collageShape == sh, onClick = { collageShape = sh })
+                                            }
+                                        }
+                                        Spacer(Modifier.height(6.dp))
+                                        Text("Border gap: ${collageGap.toInt()} px", fontSize = 12.sp, color = palette.secondaryInk)
+                                        Slider(value = collageGap, onValueChange = { collageGap = it }, valueRange = 0f..48f)
+                                    }
+                                    CollageEditorCanvas(
+                                        template = selectedTemplate,
+                                        bitmaps = collageBitmaps,
+                                        transforms = collageTransforms,
+                                        gapPx = collageGap,
+                                        shape = collageShape,
+                                        selectedCellIndex = selectedCollageCell.coerceIn(0, (selectedTemplate.slots.size - 1).coerceAtLeast(0)),
+                                        onSelectCell = { selectedCollageCell = it },
+                                    )
+                                    Text(
+                                        "Pinch to zoom (0.5×–4×), drag to pan, and twist with two fingers to freely rotate any tile.",
+                                        fontSize = 11.sp,
+                                        color = palette.secondaryInk,
+                                    )
+                                }
+
+                                "cut_merge" -> {
+                                    val src = previewBitmap
+                                    val shown = if (showMergedCutPreview) workingBitmap else src
+                                    if (shown != null) {
+                                        if (showMergedCutPreview) {
+                                            CompareImageView(
+                                                editedBitmap = shown,
+                                                originalBitmap = previewBitmap,
+                                                height = 260.dp,
+                                                contentDescription = "Merged result",
+                                            )
+                                        } else {
+                                            CutMergePreviewCanvas(
+                                                bitmap = shown,
+                                                direction = cutDirection,
+                                                mode = cutMode,
+                                                cutStart = cutStart,
+                                                cutEnd = cutEnd,
+                                                trimStart = trimStart,
+                                                trimEnd = trimEnd,
+                                                isDraggingSlider = isDraggingCut,
+                                                activeCutFocus = activeCutFocus,
+                                                manualZoom = cutManualZoom,
+                                                manualPanX = cutManualPanX,
+                                                manualPanY = cutManualPanY,
+                                                onManualTransformChange = { z, px, py ->
+                                                    cutManualZoom = z
+                                                    cutManualPanX = if (z <= 1.01f) 0f else px
+                                                    cutManualPanY = if (z <= 1.01f) 0f else py
+                                                },
+                                            )
+                                        }
+                                    }
+                                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                                        ScrollablePillRow {
+                                            GlassChip("Horizontal", cutDirection == CutDirection.HORIZONTAL, { cutDirection = CutDirection.HORIZONTAL; showMergedCutPreview = false })
+                                            GlassChip("Vertical", cutDirection == CutDirection.VERTICAL, { cutDirection = CutDirection.VERTICAL; showMergedCutPreview = false })
+                                        }
+                                        Spacer(Modifier.height(8.dp))
+                                        ScrollablePillRow {
+                                            GlassChip("Top/Left", cutMode == CutMode.REMOVE_TOP_OR_LEFT, { cutMode = CutMode.REMOVE_TOP_OR_LEFT; showMergedCutPreview = false })
+                                            GlassChip("Middle", cutMode == CutMode.REMOVE_MIDDLE, { cutMode = CutMode.REMOVE_MIDDLE; showMergedCutPreview = false })
+                                            GlassChip("Bottom/Right", cutMode == CutMode.REMOVE_BOTTOM_OR_RIGHT, { cutMode = CutMode.REMOVE_BOTTOM_OR_RIGHT; showMergedCutPreview = false })
+                                            GlassChip("Top+Mid+Bot", cutMode == CutMode.MULTI_CUT, { cutMode = CutMode.MULTI_CUT; showMergedCutPreview = false })
+                                        }
+                                        Spacer(Modifier.height(8.dp))
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Text("Detail Zoom:", fontSize = 12.sp, color = palette.secondaryInk)
+                                            listOf(1f, 2f, 3f).forEach { z ->
+                                                GlassChip("${z.toInt()}×", selected = cutManualZoom == z, onClick = { cutManualZoom = z })
+                                            }
+                                        }
+                                        Spacer(Modifier.height(8.dp))
+
+                                        if (cutMode == CutMode.MULTI_CUT) {
+                                            Text("Cut Top/Left: ${(trimStart * 100).toInt()}%", fontSize = 12.sp, color = palette.primaryInk)
+                                            Slider(
+                                                value = trimStart,
+                                                onValueChange = {
+                                                    isDraggingCut = true
+                                                    activeCutFocus = it
+                                                    trimStart = it.coerceAtMost(cutStart - 0.04f)
+                                                    showMergedCutPreview = false
+                                                },
+                                                onValueChangeFinished = { isDraggingCut = false },
+                                                valueRange = 0f..0.35f,
+                                            )
+                                        }
+
+                                        Text(
+                                            if (cutMode == CutMode.REMOVE_MIDDLE || cutMode == CutMode.MULTI_CUT) "Middle start: ${(cutStart * 100).toInt()}%" else "Cut line: ${(cutStart * 100).toInt()}%",
+                                            fontSize = 12.sp,
+                                            color = palette.primaryInk,
+                                        )
+                                        Slider(
+                                            value = cutStart,
+                                            onValueChange = {
+                                                isDraggingCut = true
+                                                activeCutFocus = it
+                                                val minStart = if (cutMode == CutMode.MULTI_CUT) trimStart + 0.04f else 0.05f
+                                                cutStart = it.coerceIn(minStart, cutEnd - 0.04f)
+                                                showMergedCutPreview = false
+                                            },
+                                            onValueChangeFinished = { isDraggingCut = false },
+                                            valueRange = 0.05f..0.90f,
+                                        )
+                                        if (cutMode == CutMode.REMOVE_MIDDLE || cutMode == CutMode.MULTI_CUT) {
+                                            Text("Middle end: ${(cutEnd * 100).toInt()}%", fontSize = 12.sp, color = palette.primaryInk)
+                                            Slider(
+                                                value = cutEnd,
+                                                onValueChange = {
+                                                    isDraggingCut = true
+                                                    activeCutFocus = it
+                                                    val maxEnd = if (cutMode == CutMode.MULTI_CUT) (1f - trimEnd - 0.04f) else 0.96f
+                                                    cutEnd = it.coerceIn(cutStart + 0.04f, maxEnd.coerceAtLeast(cutStart + 0.05f))
+                                                    showMergedCutPreview = false
+                                                },
+                                                onValueChangeFinished = { isDraggingCut = false },
+                                                valueRange = 0.10f..0.96f,
+                                            )
+                                        }
+
+                                        if (cutMode == CutMode.MULTI_CUT) {
+                                            Text("Cut Bottom/Right: ${(trimEnd * 100).toInt()}%", fontSize = 12.sp, color = palette.primaryInk)
+                                            Slider(
+                                                value = trimEnd,
+                                                onValueChange = {
+                                                    isDraggingCut = true
+                                                    activeCutFocus = 1f - it
+                                                    trimEnd = it.coerceAtMost(1f - cutEnd - 0.04f)
+                                                    showMergedCutPreview = false
+                                                },
+                                                onValueChangeFinished = { isDraggingCut = false },
+                                                valueRange = 0f..0.35f,
+                                            )
+                                        }
+
+                                        Spacer(Modifier.height(6.dp))
+                                        ScrollablePillRow {
+                                            GlassPill("Preview Merge", onClick = {
+                                                val s = previewBitmap ?: return@GlassPill
+                                                scope.launch {
+                                                    try {
+                                                        pushBitmapUndo(workingBitmap)
+                                                        workingBitmap = CutAndMerge.apply(
+                                                            source = s,
+                                                            direction = cutDirection,
+                                                            mode = cutMode,
+                                                            cutPos1 = cutStart,
+                                                            cutPos2 = cutEnd,
+                                                            trimStart = trimStart,
+                                                            trimEnd = trimEnd,
+                                                        )
+                                                        showMergedCutPreview = true
+                                                    } catch (e: Throwable) {
+                                                        toast = "Error: ${e.message ?: "Failed"}"
+                                                    }
+                                                }
+                                            }, accented = true)
+                                            if (showMergedCutPreview) {
+                                                GlassPill("Edit Lines", onClick = { showMergedCutPreview = false })
+                                            }
+                                            GlassPill("Landscape", onClick = {
+                                                val bmp = workingBitmap ?: previewBitmap ?: return@GlassPill
+                                                scope.launch {
+                                                    try {
+                                                        if (bmp.height > bmp.width) {
+                                                            pushBitmapUndo(bmp)
+                                                            val rot = TransformProcessor.rotate(bmp, 90f)
+                                                            workingBitmap = rot
+                                                            previewBitmap = rot
+                                                            toast = "Rotated to Landscape"
+                                                        } else {
+                                                            toast = "Already Landscape"
+                                                        }
+                                                    } catch (e: Throwable) {
+                                                        toast = "Error: ${e.message ?: "Rotate failed"}"
+                                                    }
+                                                }
+                                            })
+                                            GlassPill("Portrait", onClick = {
+                                                val bmp = workingBitmap ?: previewBitmap ?: return@GlassPill
+                                                scope.launch {
+                                                    try {
+                                                        if (bmp.width > bmp.height) {
+                                                            pushBitmapUndo(bmp)
+                                                            val rot = TransformProcessor.rotate(bmp, 90f)
+                                                            workingBitmap = rot
+                                                            previewBitmap = rot
+                                                            toast = "Rotated to Portrait"
+                                                        } else {
+                                                            toast = "Already Portrait"
+                                                        }
+                                                    } catch (e: Throwable) {
+                                                        toast = "Error: ${e.message ?: "Rotate failed"}"
+                                                    }
+                                                }
+                                            })
+                                        }
+                                    }
+                                }
+
+                                "text_eraser", "text_blur", "text_highlight" -> {
+                                    val isEraser = tool.id == "text_eraser"
+                                    val isHighlight = tool.id == "text_highlight"
+                                    val highlightColors = remember {
+                                        listOf(
+                                            "Lemon" to AndroidColor.argb(125, 255, 241, 118),
+                                            "Sky" to AndroidColor.argb(120, 79, 195, 247),
+                                            "Mint" to AndroidColor.argb(120, 129, 199, 132),
+                                            "Pink" to AndroidColor.argb(120, 244, 143, 177),
+                                        )
+                                    }
+                                    val selectedHighlightInt = highlightColors.firstOrNull { it.first == highlightColorName }?.second ?: AndroidColor.argb(125, 255, 241, 118)
+                                    val baseBmp = workingBitmap ?: previewBitmap
+                                    if (baseBmp != null) {
+                                        if (!autoDetectText) {
+                                            ZoomableBrushCanvas(
+                                                bitmap = baseBmp,
+                                                strokes = manualStrokes,
+                                                brushRadiusNorm = brushRadiusNorm,
+                                                strokeOverlayColor = when {
+                                                    isEraser -> Color(0x88FF5252)
+                                                    isHighlight -> Color(selectedHighlightInt)
+                                                    else -> Color(0x8840C4FF)
+                                                },
+                                            )
+                                        } else {
+                                            ZoomableCompareImageView(
+                                                editedBitmap = baseBmp,
+                                                originalBitmap = previewBitmap,
+                                                height = 260.dp,
+                                                contentDescription = tool.name,
+                                            )
+                                        }
+                                    }
+                                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                                        ScrollablePillRow {
+                                            GlassChip("Auto OCR", autoDetectText, { autoDetectText = true })
+                                            GlassChip("Manual Brush + Zoom", !autoDetectText, { autoDetectText = false })
+                                        }
+                                        if (isEraser && autoDetectText) {
+                                            Spacer(Modifier.height(8.dp))
+                                            OutlinedTextField(
+                                                value = eraseKeyword,
+                                                onValueChange = { eraseKeyword = it },
+                                                modifier = Modifier.fillMaxWidth(),
+                                                label = { Text("Erase specific text (optional)") },
+                                                placeholder = { Text("Type word to erase only that text") },
+                                                singleLine = true,
+                                            )
+                                        }
+                                        if (!isEraser && !isHighlight && autoDetectText) {
+                                            Spacer(Modifier.height(8.dp))
+                                            OutlinedTextField(
+                                                value = blurKeyword,
+                                                onValueChange = { blurKeyword = it },
+                                                modifier = Modifier.fillMaxWidth(),
+                                                label = { Text("Blur specific keyword(s) (optional)") },
+                                                placeholder = { Text("e.g. password, phone, email") },
+                                                singleLine = true,
+                                            )
+                                        }
+                                        if (isHighlight) {
+                                            Spacer(Modifier.height(8.dp))
+                                            if (autoDetectText) {
+                                                OutlinedTextField(
+                                                    highlightKeyword,
+                                                    { highlightKeyword = it },
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    label = { Text("Keyword filter (optional)") },
+                                                    singleLine = true,
+                                                )
+                                                Spacer(Modifier.height(8.dp))
+                                            }
+                                            ScrollablePillRow {
+                                                highlightColors.forEach { (name, _) ->
+                                                    GlassChip(name, highlightColorName == name, { highlightColorName = name })
+                                                }
+                                            }
+                                        }
+                                        Spacer(Modifier.height(8.dp))
+                                        if (!autoDetectText) {
+                                            Text("Brush size", fontSize = 12.sp, color = palette.primaryInk)
+                                            Slider(value = brushRadiusNorm, onValueChange = { brushRadiusNorm = it }, valueRange = 0.012f..0.09f)
+                                            ScrollablePillRow {
+                                                GlassPill("Clear", onClick = { manualStrokes.clear() })
+                                                GlassPill(
+                                                    text = when {
+                                                        isEraser -> "Apply Erase"
+                                                        isHighlight -> "Apply Highlight"
+                                                        else -> "Apply Blur"
+                                                    },
+                                                    accented = true,
+                                                    onClick = {
+                                                        val src = workingBitmap ?: previewBitmap ?: return@GlassPill
+                                                        if (manualStrokes.isEmpty()) {
+                                                            toast = "Paint over the area first"
+                                                            return@GlassPill
+                                                        }
+                                                        scope.launch {
+                                                            isBusy = true
+                                                            try {
+                                                                pushBitmapUndo(src)
+                                                                workingBitmap = when {
+                                                                    isEraser -> TextPrivacyProcessor.eraseBrushStrokes(src, manualStrokes.toList())
+                                                                    isHighlight -> TextPrivacyProcessor.highlightBrushStrokes(src, manualStrokes.toList(), selectedHighlightInt)
+                                                                    else -> TextPrivacyProcessor.blurBrushStrokes(src, manualStrokes.toList())
+                                                                }
+                                                                manualStrokes.clear()
+                                                                toast = when {
+                                                                    isEraser -> "Erased painted region"
+                                                                    isHighlight -> "Highlighted painted region"
+                                                                    else -> "Blurred painted region"
+                                                                }
+                                                            } catch (e: Throwable) {
+                                                                toast = "Error: ${e.message ?: "Failed"}"
+                                                            } finally {
+                                                                isBusy = false
+                                                            }
+                                                        }
+                                                    },
+                                                )
+                                            }
+                                        } else {
+                                            GlassPill(
+                                                text = when {
+                                                    isEraser -> "Auto-Detect & Erase"
+                                                    isHighlight -> "Auto-Detect & Highlight"
+                                                    else -> "Auto-Detect & Blur"
+                                                },
+                                                accented = true,
+                                                onClick = {
+                                                    val src = workingBitmap ?: previewBitmap ?: return@GlassPill
+                                                    scope.launch {
+                                                        isBusy = true
+                                                        val ocr = OcrEngine()
+                                                        try {
+                                                            val res = ocr.recognize(src)
+                                                            val rects = res.blocks.mapNotNull { it.boundingBox }
+                                                            if (rects.isEmpty()) {
+                                                                toast = "No text detected — try Manual Brush"
+                                                            } else {
+                                                                pushBitmapUndo(src)
+                                                                val activeKw = when {
+                                                                    isEraser -> eraseKeyword.trim()
+                                                                    isHighlight -> highlightKeyword.trim()
+                                                                    else -> blurKeyword.trim()
+                                                                }
+                                                                val kwMatched = activeKw.isEmpty() || res.blocks.any { it.text.contains(activeKw, ignoreCase = true) }
+                                                                if (!kwMatched) {
+                                                                    toast = "No match found for '$activeKw'"
+                                                                } else {
+                                                                    workingBitmap = when {
+                                                                        isEraser -> if (activeKw.isNotEmpty()) {
+                                                                            TextPrivacyProcessor.eraseByKeyword(src, res.blocks, activeKw)
+                                                                        } else {
+                                                                            TextPrivacyProcessor.eraseRegions(src, rects)
+                                                                        }
+                                                                        isHighlight -> TextPrivacyProcessor.highlightRegions(src, res.blocks, activeKw, selectedHighlightInt)
+                                                                        else -> if (activeKw.isNotEmpty()) {
+                                                                            TextPrivacyProcessor.blurByKeyword(src, res.blocks, activeKw)
+                                                                        } else {
+                                                                            TextPrivacyProcessor.blurRegions(src, rects)
+                                                                        }
+                                                                    }
+                                                                    toast = if (activeKw.isNotEmpty()) {
+                                                                        "${when { isEraser -> "Erased"; isHighlight -> "Highlighted"; else -> "Blurred" }} '$activeKw'"
+                                                                    } else {
+                                                                        "${when { isEraser -> "Erased"; isHighlight -> "Highlighted"; else -> "Blurred" }} ${rects.size} text blocks"
+                                                                    }
+                                                                }
+                                                            }
+                                                        } catch (e: Throwable) {
+                                                            toast = "OCR error: ${e.message ?: "Try Manual Brush"}"
+                                                        } finally {
+                                                            ocr.close()
+                                                            isBusy = false
+                                                        }
+                                                    }
+                                                },
+                                            )
+                                        }
+                                        if (workingBitmap !== previewBitmap && previewBitmap != null) {
+                                            Spacer(Modifier.height(8.dp))
+                                            GlassPill("Reset Original", onClick = {
+                                                pushBitmapUndo(workingBitmap)
+                                                workingBitmap = previewBitmap
+                                                manualStrokes.clear()
+                                            })
+                                        }
+                                    }
+                                }
+
+                                "crop_rotate" -> {
+                                    val targetRatio = if (passportMode) {
+                                        selectedPassport.widthPx300Dpi.toFloat() / selectedPassport.heightPx300Dpi.coerceAtLeast(1)
+                                    } else {
+                                        selectedRatio.second
+                                    }
+                                    (rotatedCropSource ?: previewBitmap)?.let { bmp ->
+                                        if (cropSubMode == "distort" || cropSubMode == "free") {
+                                            DistortFreeCropCanvas(
+                                                bitmap = bmp,
+                                                isDistortMode = cropSubMode == "distort",
+                                                tl = distTl,
+                                                tr = distTr,
+                                                br = distBr,
+                                                bl = distBl,
+                                                onCornersChange = { a, b, c, d -> distTl = a; distTr = b; distBr = c; distBl = d },
+                                                freeLeft = freeLeft,
+                                                freeTop = freeTop,
+                                                freeRight = freeRight,
+                                                freeBottom = freeBottom,
+                                                onFreeRectChange = { l, t, r, b -> freeLeft = l; freeTop = t; freeRight = r; freeBottom = b },
+                                            )
+                                        } else {
+                                            CropZoomCanvas(
+                                                bitmap = bmp,
+                                                targetAspectRatio = targetRatio,
+                                                fitMode = fitToRatioMode,
+                                                zoom = cropZoom,
+                                                panXNorm = cropPanX,
+                                                panYNorm = cropPanY,
+                                                onTransformChange = { z, px, py ->
+                                                    cropZoom = z
+                                                    cropPanX = px
+                                                    cropPanY = py
+                                                },
+                                            )
+                                        }
+                                    }
+                                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                                        ScrollablePillRow {
+                                            GlassChip("Standard", cropSubMode == "standard", { cropSubMode = "standard" })
+                                            GlassChip("Distort (4-Corner)", cropSubMode == "distort", { cropSubMode = "distort"; passportMode = false })
+                                            GlassChip("Free Edit", cropSubMode == "free", { cropSubMode = "free"; passportMode = false })
+                                            GlassChip("Fit to ratio", fitToRatioMode, {
+                                                pushCropUndo()
+                                                cropSubMode = "standard"
+                                                fitToRatioMode = !fitToRatioMode
+                                            })
+                                            GlassChip("Passport Size", passportMode, {
+                                                pushCropUndo()
+                                                cropSubMode = "standard"
+                                                passportMode = !passportMode
+                                            })
+                                        }
+                                        Spacer(Modifier.height(10.dp))
+                                        ScrollablePillRow {
+                                            GlassPill("Rotate 90°", onClick = {
+                                                pushCropUndo()
+                                                rotationBase = (rotationBase + 90f) % 360f
+                                            })
+                                            GlassPill("Reset", onClick = {
+                                                pushCropUndo()
+                                                rotationBase = 0f
+                                                rotationFine = 0f
+                                                cropZoom = 1f
+                                                cropPanX = 0f
+                                                cropPanY = 0f
+                                            })
+                                        }
+                                        Spacer(Modifier.height(6.dp))
+                                        Text("Straighten angle: ${"%.1f".format(rotationFine)}°", fontSize = 12.sp, color = palette.primaryInk)
+                                        Slider(
+                                            value = rotationFine,
+                                            onValueChange = { rotationFine = it },
+                                            onValueChangeFinished = { pushCropUndo() },
+                                            valueRange = -45f..45f,
+                                        )
+                                        Spacer(Modifier.height(8.dp))
+                                        if (passportMode) {
+                                            Text("Preset: ${selectedPassport.widthPx300Dpi}×${selectedPassport.heightPx300Dpi} px (300 DPI)", fontSize = 12.sp, color = palette.accentSky)
+                                            Spacer(Modifier.height(6.dp))
+                                            ScrollablePillRow {
+                                                ToolCatalog.passportPresets.forEach { p ->
+                                                    GlassChip(p.label, selectedPassport.id == p.id, { selectedPassport = p })
+                                                }
+                                            }
+                                        } else {
+                                            Text("Aspect ratio:", fontSize = 12.sp, color = palette.primaryInk)
+                                            Spacer(Modifier.height(6.dp))
+                                            ScrollablePillRow {
+                                                ToolCatalog.aspectRatios.forEach { r ->
+                                                    GlassChip(r.first, selectedRatio.first == r.first, { selectedRatio = r })
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                "batch_rename" -> {
+                                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                                        ScrollablePillRow {
+                                            GlassChip("Prefix+Seq", renameMode == RenamePatternMode.PREFIX_SEQUENCE, { renameMode = RenamePatternMode.PREFIX_SEQUENCE })
+                                            GlassChip("Orig+Suffix", renameMode == RenamePatternMode.ORIGINAL_SUFFIX, { renameMode = RenamePatternMode.ORIGINAL_SUFFIX })
+                                            GlassChip("Date+Seq", renameMode == RenamePatternMode.DATE_SEQUENCE, { renameMode = RenamePatternMode.DATE_SEQUENCE })
+                                            GlassChip("Regex", renameMode == RenamePatternMode.REGEX_REPLACE, { renameMode = RenamePatternMode.REGEX_REPLACE })
+                                        }
+                                        Spacer(Modifier.height(8.dp))
+                                        when (renameMode) {
+                                            RenamePatternMode.PREFIX_SEQUENCE -> OutlinedTextField(renamePrefix, { renamePrefix = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Prefix") }, singleLine = true)
+                                            RenamePatternMode.ORIGINAL_SUFFIX -> OutlinedTextField(renameSuffix, { renameSuffix = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Suffix") }, singleLine = true)
+                                            RenamePatternMode.DATE_SEQUENCE -> OutlinedTextField(renameDate, { renameDate = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Date stamp") }, singleLine = true)
+                                            RenamePatternMode.REGEX_REPLACE -> {
+                                                OutlinedTextField(renameRegex, { renameRegex = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Find regex") }, singleLine = true)
+                                                Spacer(Modifier.height(6.dp))
+                                                OutlinedTextField(renameReplacement, { renameReplacement = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Replace with") }, singleLine = true)
+                                            }
+                                        }
+                                        Spacer(Modifier.height(8.dp))
+                                        ScrollablePillRow {
+                                            CaseMode.entries.forEach { c -> GlassChip(c.name, renameCase == c, { renameCase = c }) }
+                                        }
+                                        Spacer(Modifier.height(6.dp))
+                                        ScrollablePillRow {
+                                            ConflictPolicy.entries.forEach { p -> GlassChip(p.name, renameConflict == p, { renameConflict = p }) }
+                                        }
+                                        if (batchUris.isNotEmpty()) {
+                                            Spacer(Modifier.height(10.dp))
+                                            val plan = BatchRenamePlanner.plan(
+                                                originalNames = batchUris.map { it.second },
+                                                existingNames = emptySet(),
+                                                config = BatchRenameConfig(
+                                                    mode = renameMode,
+                                                    prefix = renamePrefix,
+                                                    suffix = renameSuffix,
+                                                    dateStamp = renameDate,
+                                                    regexPattern = renameRegex,
+                                                    regexReplacement = renameReplacement,
+                                                    caseMode = renameCase,
+                                                    conflictPolicy = renameConflict,
+                                                ),
+                                            )
+                                            plan.take(10).forEach { e ->
+                                                Text("${e.originalName} → ${e.resolvedName}", fontSize = 12.sp, color = palette.primaryInk)
+                                            }
+                                        }
+                                        if (batchStatus.isNotEmpty()) {
+                                            Spacer(Modifier.height(6.dp))
+                                            Text(batchStatus, fontSize = 12.sp, color = palette.accentSky)
+                                        }
+                                    }
+                                }
+
+                                "shadow_removal" -> {
+                                    (workingBitmap ?: previewBitmap)?.let { bmp ->
+                                        ZoomableCompareImageView(
+                                            editedBitmap = bmp,
+                                            originalBitmap = previewBitmap,
+                                            height = 250.dp,
+                                            contentDescription = "Shadow removal preview",
+                                        )
+                                    }
+                                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                                        Text("Shadow removal strength: ${(shadowStrength * 100).toInt()}%", fontSize = 12.sp, color = palette.primaryInk)
+                                        Slider(value = shadowStrength, onValueChange = { shadowStrength = it }, valueRange = 0.2f..1f)
+                                        Spacer(Modifier.height(6.dp))
+                                        ScrollablePillRow {
+                                            GlassPill("Remove Shadows", accented = true, onClick = {
+                                                val src = previewBitmap ?: return@GlassPill
+                                                scope.launch {
+                                                    isBusy = true
+                                                    try {
+                                                        pushBitmapUndo(workingBitmap)
+                                                        workingBitmap = ShadowRemovalProcessor.removeShadows(src, strength = shadowStrength)
+                                                        toast = "Shadows removed — hold preview to compare"
+                                                    } catch (e: Throwable) {
+                                                        toast = "Error: ${e.message ?: "Failed"}"
+                                                    } finally {
+                                                        isBusy = false
+                                                    }
+                                                }
+                                            })
+                                            if (workingBitmap !== previewBitmap && previewBitmap != null) {
+                                                GlassPill("Reset", onClick = { workingBitmap = previewBitmap })
+                                            }
+                                        }
+                                    }
+                                }
+
+                                "signature" -> {
+                                    val sigColors = remember {
+                                        listOf(
+                                            "Black" to AndroidColor.BLACK,
+                                            "Blue" to AndroidColor.rgb(21, 76, 178),
+                                            "Red" to AndroidColor.rgb(198, 40, 40),
+                                        )
+                                    }
+                                    val activeInk = sigColors.firstOrNull { it.first == sigColorName }?.second ?: AndroidColor.BLACK
+                                    ScrollablePillRow {
+                                        GlassChip("Draw Signature", !sigPlaceMode, { sigPlaceMode = false })
+                                        GlassChip("Place on Image", sigPlaceMode, { sigPlaceMode = true })
+                                    }
+                                    if (!sigPlaceMode) {
+                                        SignatureCanvas(
+                                            strokes = sigStrokes,
+                                            inkColorArgb = activeInk,
+                                            strokeWidthPx = sigWidth,
+                                        )
+                                        GlassCard(modifier = Modifier.fillMaxWidth()) {
+                                            ScrollablePillRow {
+                                                sigColors.forEach { (name, _) ->
+                                                    GlassChip(name, sigColorName == name, { sigColorName = name })
+                                                }
+                                            }
+                                            Spacer(Modifier.height(6.dp))
+                                            Text("Stroke width: ${sigWidth.toInt()} px", fontSize = 12.sp, color = palette.primaryInk)
+                                            Slider(value = sigWidth, onValueChange = { sigWidth = it }, valueRange = 2f..18f)
+                                            ScrollablePillRow {
+                                                GlassPill("Undo Stroke", onClick = {
+                                                    if (sigStrokes.isNotEmpty()) sigStrokes.removeAt(sigStrokes.lastIndex)
+                                                })
+                                                GlassPill("Clear", onClick = { sigStrokes.clear() })
+                                                if (sigStrokes.isNotEmpty()) {
+                                                    GlassPill("Use on Image", accented = true, onClick = {
+                                                        scope.launch {
+                                                            val rendered = SignatureRenderer.renderTransparent(sigStrokes.toList())
+                                                            sigLayer = LayerObject("sig_${System.currentTimeMillis()}", "Signature", rendered, scale = 0.45f)
+                                                            sigPlaceMode = true
+                                                            toast = "Pick an image to place your signature"
+                                                        }
+                                                    })
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        (sigPreviewBmp ?: previewBitmap)?.let { bmp ->
+                                            ZoomableCompareImageView(
+                                                editedBitmap = bmp,
+                                                originalBitmap = previewBitmap,
+                                                height = 240.dp,
+                                                contentDescription = "Signed image preview",
+                                            )
+                                        }
+                                        GlassCard(modifier = Modifier.fillMaxWidth()) {
+                                            ScrollablePillRow {
+                                                GlassPill(if (previewBitmap == null) "Pick Target Image" else "Change Target", onClick = {
+                                                    singlePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                                })
+                                                GlassPill("Import Signature PNG", accented = true, onClick = {
+                                                    layerPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                                })
+                                            }
+                                            val sg = sigLayer
+                                            if (sg != null) {
+                                                Spacer(Modifier.height(8.dp))
+                                                Text("Size: ${(sg.scale * 100).toInt()}%", fontSize = 11.sp, color = palette.primaryInk)
+                                                Slider(value = sg.scale, onValueChange = { sigLayer = sg.copy(scale = it) }, valueRange = 0.1f..1.4f)
+                                                Text("Rotate: ${sg.rotationDegrees.toInt()}°", fontSize = 11.sp, color = palette.primaryInk)
+                                                Slider(value = sg.rotationDegrees, onValueChange = { sigLayer = sg.copy(rotationDegrees = it) }, valueRange = -180f..180f)
+                                                Text("Opacity: ${(sg.alpha * 100).toInt()}%", fontSize = 11.sp, color = palette.primaryInk)
+                                                Slider(value = sg.alpha, onValueChange = { sigLayer = sg.copy(alpha = it) }, valueRange = 0.1f..1f)
+                                                Text("Horizontal X: ${(sg.xNorm * 100).toInt()}%", fontSize = 11.sp, color = palette.primaryInk)
+                                                Slider(value = sg.xNorm, onValueChange = { sigLayer = sg.copy(xNorm = it) }, valueRange = 0.05f..0.95f)
+                                                Text("Vertical Y: ${(sg.yNorm * 100).toInt()}%", fontSize = 11.sp, color = palette.primaryInk)
+                                                Slider(value = sg.yNorm, onValueChange = { sigLayer = sg.copy(yNorm = it) }, valueRange = 0.05f..0.95f)
+                                            }
+                                        }
+                                    }
+                                }
+
+                                "layers" -> {
+                                    (workingBitmap ?: previewBitmap)?.let { bmp ->
+                                        ZoomableCompareImageView(
+                                            editedBitmap = bmp,
+                                            originalBitmap = previewBitmap,
+                                            height = 240.dp,
+                                            contentDescription = "Layers preview",
+                                        )
+                                    }
+                                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                                        ScrollablePillRow {
+                                            GlassPill("Add Image Layer", accented = true, onClick = {
+                                                layerPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                            })
+                                            GlassPill("Render Preview", onClick = {
+                                                scope.launch {
+                                                    isBusy = true
+                                                    try {
+                                                        workingBitmap = LayersRenderer.composite(previewBitmap, layerObjects.toList())
+                                                        toast = "Updated composite preview"
+                                                    } catch (e: Throwable) {
+                                                        toast = "Error: ${e.message ?: "Failed"}"
+                                                    } finally {
+                                                        isBusy = false
+                                                    }
+                                                }
+                                            })
+                                        }
+                                        if (layerObjects.isNotEmpty()) {
+                                            Spacer(Modifier.height(8.dp))
+                                            ScrollablePillRow {
+                                                layerObjects.forEachIndexed { idx, obj ->
+                                                    GlassChip(
+                                                        label = "${if (obj.visible) "" else "🙈 "}${if (obj.locked) "🔒 " else ""}${obj.name}",
+                                                        selected = selectedLayerIdx == idx,
+                                                        onClick = { selectedLayerIdx = idx },
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        val activeLayer = layerObjects.getOrNull(selectedLayerIdx)
+                                        if (activeLayer != null) {
+                                            Spacer(Modifier.height(8.dp))
+                                            ScrollablePillRow {
+                                                GlassChip(if (activeLayer.visible) "Hide" else "Show", !activeLayer.visible, {
+                                                    layerObjects[selectedLayerIdx] = activeLayer.copy(visible = !activeLayer.visible)
+                                                })
+                                                GlassChip(if (activeLayer.locked) "Unlock" else "Lock", activeLayer.locked, {
+                                                    layerObjects[selectedLayerIdx] = activeLayer.copy(locked = !activeLayer.locked)
+                                                })
+                                                GlassChip("Forward", false, {
+                                                    if (selectedLayerIdx < layerObjects.lastIndex) {
+                                                        val tmp = layerObjects[selectedLayerIdx]
+                                                        layerObjects[selectedLayerIdx] = layerObjects[selectedLayerIdx + 1]
+                                                        layerObjects[selectedLayerIdx + 1] = tmp
+                                                        selectedLayerIdx++
+                                                    }
+                                                })
+                                                GlassChip("Back", false, {
+                                                    if (selectedLayerIdx > 0) {
+                                                        val tmp = layerObjects[selectedLayerIdx]
+                                                        layerObjects[selectedLayerIdx] = layerObjects[selectedLayerIdx - 1]
+                                                        layerObjects[selectedLayerIdx - 1] = tmp
+                                                        selectedLayerIdx--
+                                                    }
+                                                })
+                                                GlassChip("Duplicate", false, {
+                                                    val copy = activeLayer.copy(id = "layer_${System.currentTimeMillis()}", name = "${activeLayer.name}*", xNorm = (activeLayer.xNorm + 0.08f).coerceAtMost(0.95f))
+                                                    layerObjects.add(copy)
+                                                    selectedLayerIdx = layerObjects.lastIndex
+                                                })
+                                                GlassChip("Delete", false, {
+                                                    layerObjects.removeAt(selectedLayerIdx)
+                                                    selectedLayerIdx = (selectedLayerIdx - 1).coerceAtLeast(if (layerObjects.isEmpty()) -1 else 0)
+                                                })
+                                            }
+                                            if (!activeLayer.locked) {
+                                                Text("Opacity: ${(activeLayer.alpha * 100).toInt()}%", fontSize = 11.sp, color = palette.primaryInk)
+                                                Slider(value = activeLayer.alpha, onValueChange = { layerObjects[selectedLayerIdx] = activeLayer.copy(alpha = it) }, valueRange = 0.05f..1f)
+                                                Text("Size: ${(activeLayer.scale * 100).toInt()}%", fontSize = 11.sp, color = palette.primaryInk)
+                                                Slider(value = activeLayer.scale, onValueChange = { layerObjects[selectedLayerIdx] = activeLayer.copy(scale = it) }, valueRange = 0.1f..1.8f)
+                                                Text("Rotate: ${activeLayer.rotationDegrees.toInt()}°", fontSize = 11.sp, color = palette.primaryInk)
+                                                Slider(value = activeLayer.rotationDegrees, onValueChange = { layerObjects[selectedLayerIdx] = activeLayer.copy(rotationDegrees = it) }, valueRange = -180f..180f)
+                                                Text("X: ${(activeLayer.xNorm * 100).toInt()}%", fontSize = 11.sp, color = palette.primaryInk)
+                                                Slider(value = activeLayer.xNorm, onValueChange = { layerObjects[selectedLayerIdx] = activeLayer.copy(xNorm = it) }, valueRange = 0.05f..0.95f)
+                                                Text("Y: ${(activeLayer.yNorm * 100).toInt()}%", fontSize = 11.sp, color = palette.primaryInk)
+                                                Slider(value = activeLayer.yNorm, onValueChange = { layerObjects[selectedLayerIdx] = activeLayer.copy(yNorm = it) }, valueRange = 0.05f..0.95f)
+                                            }
+                                        }
+                                    }
+                                }
+
+                                "draw" -> {
+                                    val drawColors = remember {
+                                        listOf(
+                                            "Red" to AndroidColor.rgb(229, 57, 53),
+                                            "Sky" to AndroidColor.rgb(56, 189, 248),
+                                            "Gold" to AndroidColor.rgb(251, 191, 36),
+                                            "Emerald" to AndroidColor.rgb(16, 185, 129),
+                                            "Black" to AndroidColor.BLACK,
+                                            "White" to AndroidColor.WHITE,
+                                        )
+                                    }
+                                    val activeDrawColor = drawColors.firstOrNull { it.first == drawColorName }?.second ?: AndroidColor.rgb(229, 57, 53)
+                                    (workingBitmap ?: previewBitmap)?.let { bmp ->
+                                        DrawImageCanvas(
+                                            bitmap = bmp,
+                                            strokes = drawStrokes,
+                                            activeColorArgb = activeDrawColor,
+                                            activeWidthNorm = drawWidth,
+                                            activeAlpha = drawAlpha,
+                                            height = 270.dp,
+                                        )
+                                    }
+                                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                                        ScrollablePillRow {
+                                            drawColors.forEach { (name, _) ->
+                                                GlassChip(name, drawColorName == name, { drawColorName = name })
+                                            }
+                                        }
+                                        Spacer(Modifier.height(6.dp))
+                                        Text("Brush size: ${(drawWidth * 1000).toInt()}", fontSize = 12.sp, color = palette.primaryInk)
+                                        Slider(value = drawWidth, onValueChange = { drawWidth = it }, valueRange = 0.004f..0.06f)
+                                        Text("Opacity: ${(drawAlpha * 100).toInt()}%", fontSize = 12.sp, color = palette.primaryInk)
+                                        Slider(value = drawAlpha, onValueChange = { drawAlpha = it }, valueRange = 0.15f..1f)
+                                        Spacer(Modifier.height(6.dp))
+                                        ScrollablePillRow {
+                                            GlassPill("Undo Stroke", onClick = {
+                                                if (drawStrokes.isNotEmpty()) drawStrokes.removeAt(drawStrokes.lastIndex)
+                                            })
+                                            GlassPill("Clear All", onClick = { drawStrokes.clear() })
+                                        }
+                                    }
+                                }
+
+                                "stamp_editor" -> {
+                                    ScrollablePillRow {
+                                        GlassChip("Outline / Extract", !stampPasteMode, { stampPasteMode = false })
+                                        GlassChip("Paste on Image", stampPasteMode, { stampPasteMode = true })
+                                    }
+                                    if (!stampPasteMode) {
+                                        previewBitmap?.let { bmp ->
+                                            Text("Draw a line around the stamp to detect Circle, Square or Rectangle:", fontSize = 11.sp, color = palette.secondaryInk)
+                                            StampLassoCanvas(
+                                                bitmap = bmp,
+                                                onLassoCompleted = { pts ->
+                                                    scope.launch {
+                                                        isBusy = true
+                                                        try {
+                                                            val ex = LayersRenderer.extractStampFromLasso(bmp, pts, stampThreshold.toInt())
+                                                            if (ex != null) {
+                                                                extractedStamp = ex
+                                                                stampOverlay = LayerObject("stamp_${System.currentTimeMillis()}", "Stamp (${ex.shape.label})", ex.bitmap, scale = 0.42f)
+                                                                toast = "Detected ${ex.shape.label} stamp!"
+                                                            } else {
+                                                                toast = "Outline a larger area around the stamp"
+                                                            }
+                                                        } catch (e: Throwable) {
+                                                            toast = "Error: ${e.message ?: "Failed"}"
+                                                        } finally {
+                                                            isBusy = false
+                                                        }
+                                                    }
+                                                },
+                                            )
+                                        }
+                                        GlassCard(modifier = Modifier.fillMaxWidth()) {
+                                            ScrollablePillRow {
+                                                GlassPill("Auto-Detect Stamp", accented = true, onClick = {
+                                                    val src = previewBitmap ?: return@GlassPill
+                                                    scope.launch {
+                                                        isBusy = true
+                                                        try {
+                                                            val ex = LayersRenderer.autoDetectAndExtractStamp(src, stampThreshold.toInt())
+                                                            if (ex != null) {
+                                                                extractedStamp = ex
+                                                                stampOverlay = LayerObject("stamp_${System.currentTimeMillis()}", "Stamp (${ex.shape.label})", ex.bitmap, scale = 0.42f)
+                                                                toast = "Detected ${ex.shape.label} stamp!"
+                                                            } else {
+                                                                toast = "No stamp found — draw an outline around it"
+                                                            }
+                                                        } catch (e: Throwable) {
+                                                            toast = "Error: ${e.message ?: "Failed"}"
+                                                        } finally {
+                                                            isBusy = false
+                                                        }
+                                                    }
+                                                })
+                                                GlassPill("Import Stamp PNG", onClick = {
+                                                    layerPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                                })
+                                            }
+                                            Spacer(Modifier.height(6.dp))
+                                            Text("Paper removal threshold: ${stampThreshold.toInt()}", fontSize = 11.sp, color = palette.primaryInk)
+                                            Slider(value = stampThreshold, onValueChange = { stampThreshold = it }, valueRange = 120f..250f)
+                                        }
+                                        // Separate refined stamp tile below the image
+                                        val ex = extractedStamp
+                                        if (ex != null) {
+                                            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                                                Text("Extracted Stamp — ${ex.shape.label}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.accentSky)
+                                                Spacer(Modifier.height(6.dp))
+                                                CompareImageView(
+                                                    editedBitmap = ex.bitmap,
+                                                    originalBitmap = null,
+                                                    height = 140.dp,
+                                                    contentDescription = "Extracted transparent stamp",
+                                                )
+                                                Spacer(Modifier.height(8.dp))
+                                                ScrollablePillRow {
+                                                    GlassPill("Save Stamp PNG", accented = true, onClick = {
+                                                        scope.launch {
+                                                            isBusy = true
+                                                            try {
+                                                                val bytes = ImageIO.encodeClean(ex.bitmap, OutputFormat.PNG, quality = 100, cacheDir = context.cacheDir)
+                                                                val name = "Croply_stamp_${System.currentTimeMillis()}.png"
+                                                                val res = outputProvider.writeBytes(name, OutputFormat.PNG.mimeType, bytes)
+                                                                toast = saveToastMessage(res, outputProvider.displayPath)
+                                                            } catch (e: Throwable) {
+                                                                toast = "Error: ${e.message ?: "Failed"}"
+                                                            } finally {
+                                                                isBusy = false
+                                                            }
+                                                        }
+                                                    })
+                                                    GlassPill("Paste on Another Image", onClick = {
+                                                        stampPasteMode = true
+                                                        singlePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                                    })
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        (workingBitmap ?: previewBitmap)?.let { bmp ->
+                                            ZoomableCompareImageView(
+                                                editedBitmap = bmp,
+                                                originalBitmap = previewBitmap,
+                                                height = 240.dp,
+                                                contentDescription = "Stamp placement preview",
+                                            )
+                                        }
+                                        GlassCard(modifier = Modifier.fillMaxWidth()) {
+                                            ScrollablePillRow {
+                                                GlassPill("Pick Target Image", onClick = {
+                                                    singlePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                                })
+                                                GlassPill("Import Stamp PNG", accented = true, onClick = {
+                                                    layerPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                                })
+                                            }
+                                            val st = stampOverlay
+                                            if (st != null) {
+                                                Spacer(Modifier.height(6.dp))
+                                                Text("Size: ${(st.scale * 100).toInt()}%", fontSize = 11.sp, color = palette.primaryInk)
+                                                Slider(value = st.scale, onValueChange = { stampOverlay = st.copy(scale = it) }, valueRange = 0.1f..1.2f)
+                                                Text("Rotate: ${st.rotationDegrees.toInt()}°", fontSize = 11.sp, color = palette.primaryInk)
+                                                Slider(value = st.rotationDegrees, onValueChange = { stampOverlay = st.copy(rotationDegrees = it) }, valueRange = -180f..180f)
+                                                Text("Opacity: ${(st.alpha * 100).toInt()}%", fontSize = 11.sp, color = palette.primaryInk)
+                                                Slider(value = st.alpha, onValueChange = { stampOverlay = st.copy(alpha = it) }, valueRange = 0.1f..1f)
+                                                Text("Horizontal X: ${(st.xNorm * 100).toInt()}%", fontSize = 11.sp, color = palette.primaryInk)
+                                                Slider(value = st.xNorm, onValueChange = { stampOverlay = st.copy(xNorm = it) }, valueRange = 0.05f..0.95f)
+                                                Text("Vertical Y: ${(st.yNorm * 100).toInt()}%", fontSize = 11.sp, color = palette.primaryInk)
+                                                Slider(value = st.yNorm, onValueChange = { stampOverlay = st.copy(yNorm = it) }, valueRange = 0.05f..0.95f)
+                                            }
+                                        }
+                                    }
+                                                                }
+
+                                else -> {
+                                    if (tool.id == "compress" || tool.id == "convert") {
+                                        workingBitmap?.let { bmp ->
+                                            ZoomableCompareImageView(
+                                                editedBitmap = bmp,
+                                                originalBitmap = previewBitmap,
+                                                height = 250.dp,
+                                                contentDescription = tool.name,
+                                            )
+                                        }
+                                    } else if (tool.id == "watermark") {
+                                        (previewBitmap ?: workingBitmap)?.let { bmp ->
+                                            val wmAlign = when (watermarkPosition) {
+                                                WatermarkPosition.TOP_LEFT -> Alignment.TopStart
+                                                WatermarkPosition.TOP_CENTER -> Alignment.TopCenter
+                                                WatermarkPosition.TOP_RIGHT -> Alignment.TopEnd
+                                                WatermarkPosition.CENTER -> Alignment.Center
+                                                WatermarkPosition.BOTTOM_LEFT -> Alignment.BottomStart
+                                                WatermarkPosition.BOTTOM_CENTER -> Alignment.BottomCenter
+                                                WatermarkPosition.BOTTOM_RIGHT -> Alignment.BottomEnd
+                                                WatermarkPosition.TILED -> Alignment.Center
+                                            }
+                                            val wmAlpha = (watermarkAlpha / 255f).coerceIn(0.1f, 1f)
+                                            val wmColor = when (watermarkColorName) {
+                                                "Black" -> Color.Black
+                                                "Navy" -> Color(0xFF16263F)
+                                                "Red" -> Color(0xFFDC2626)
+                                                else -> Color.White
+                                            }
+                                            val wmShadowColor = if (watermarkColorName == "Black" || watermarkColorName == "Navy") Color.White else Color.Black
+                                            val latestWmZoom by rememberUpdatedState(wmZoom)
+                                            val latestWmPanX by rememberUpdatedState(wmPanX)
+                                            val latestWmPanY by rememberUpdatedState(wmPanY)
+                                            val latestWmBox by rememberUpdatedState(wmBoxSize)
+                                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(250.dp)
+                                                        .clip(RoundedCornerShape(18.dp))
+                                                        .background(Color(0xFF101318))
+                                                        .onSizeChanged { wmBoxSize = it }
+                                                        .pointerInput(bmp.width, bmp.height) {
+                                                            detectTransformGestures { _, pan, zoomChange, _ ->
+                                                                val nextZoom = (latestWmZoom * zoomChange).coerceIn(1f, 4f)
+                                                                val maxP = ((nextZoom - 1f) * 0.5f).coerceAtLeast(0f)
+                                                                val w = latestWmBox.width.toFloat().coerceAtLeast(1f)
+                                                                val h = latestWmBox.height.toFloat().coerceAtLeast(1f)
+                                                                wmZoom = nextZoom
+                                                                wmPanX = if (nextZoom <= 1.01f) 0f else (latestWmPanX + pan.x / w).coerceIn(-maxP, maxP)
+                                                                wmPanY = if (nextZoom <= 1.01f) 0f else (latestWmPanY + pan.y / h).coerceIn(-maxP, maxP)
+                                                            }
+                                                        },
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .fillMaxSize()
+                                                            .graphicsLayer {
+                                                                scaleX = wmZoom
+                                                                scaleY = wmZoom
+                                                                translationX = wmPanX * size.width
+                                                                translationY = wmPanY * size.height
+                                                            },
+                                                    ) {
+                                                        Image(
+                                                            bitmap = bmp.asImageBitmap(),
+                                                            contentDescription = "Watermark preview",
+                                                            contentScale = ContentScale.Fit,
+                                                            modifier = Modifier.fillMaxSize(),
+                                                        )
+                                                        if (watermarkText.isNotBlank()) {
+                                                            if (watermarkPosition == WatermarkPosition.TILED) {
+                                                                Column(
+                                                                    modifier = Modifier.fillMaxSize().rotate(-30f),
+                                                                    verticalArrangement = Arrangement.SpaceEvenly,
+                                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                                ) {
+                                                                    repeat(6) {
+                                                                        Text(
+                                                                            text = "$watermarkText   $watermarkText   $watermarkText   $watermarkText",
+                                                                            fontSize = (watermarkSize * 210f).coerceIn(10f, 28f).sp,
+                                                                            fontWeight = FontWeight.Bold,
+                                                                            color = wmColor.copy(alpha = wmAlpha),
+                                                                            style = TextStyle(shadow = Shadow(wmShadowColor.copy(alpha = wmAlpha * 0.6f), Offset(1.5f, 1.5f), 4f)),
+                                                                            maxLines = 1,
+                                                                        )
+                                                                    }
+                                                                }
+                                                            } else {
+                                                                Text(
+                                                                    text = watermarkText,
+                                                                    fontSize = (watermarkSize * 320f).coerceIn(12f, 44f).sp,
+                                                                    fontWeight = FontWeight.Bold,
+                                                                    color = wmColor.copy(alpha = wmAlpha),
+                                                                    style = TextStyle(shadow = Shadow(wmShadowColor.copy(alpha = wmAlpha * 0.6f), Offset(1.5f, 1.5f), 4f)),
+                                                                    modifier = Modifier.align(wmAlign).padding(16.dp),
+                                                                    maxLines = 1,
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                FiveWayZoomPanel(
+                                                    zoom = wmZoom,
+                                                    panX = wmPanX,
+                                                    panY = wmPanY,
+                                                    maxPan = ((wmZoom - 1f) * 0.5f).coerceAtLeast(0.01f),
+                                                    onZoomChange = { nextZoom ->
+                                                        wmZoom = nextZoom
+                                                        val maxP = ((nextZoom - 1f) * 0.5f).coerceAtLeast(0f)
+                                                        wmPanX = wmPanX.coerceIn(-maxP, maxP)
+                                                        wmPanY = wmPanY.coerceIn(-maxP, maxP)
+                                                    },
+                                                    onPanChange = { px, py ->
+                                                        val maxP = ((wmZoom - 1f) * 0.5f).coerceAtLeast(0f)
+                                                        wmPanX = px.coerceIn(-maxP, maxP)
+                                                        wmPanY = py.coerceIn(-maxP, maxP)
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        workingBitmap?.let { bmp ->
+                                            CompareImageView(
+                                                editedBitmap = bmp,
+                                                originalBitmap = previewBitmap,
+                                                height = 260.dp,
+                                                contentDescription = tool.name,
+                                            )
+                                        }
+                                    }
+
+                                    when (tool.id) {
+                                        "compress", "convert" -> {
+                                            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    Text("Quality: ${quality.toInt()}%", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.primaryInk)
+                                                    if (estimatedSizeBytes > 0L) {
+                                                        val delta = if (sourceSizeBytes > 0L) {
+                                                            val pct = (((estimatedSizeBytes - sourceSizeBytes).toDouble() / sourceSizeBytes) * 100.0).roundToInt()
+                                                            " (${if (pct <= 0) "$pct%" else "+$pct%"})"
+                                                        } else ""
+                                                        Text(
+                                                            "~${formatBytes(estimatedSizeBytes)}$delta",
+                                                            fontSize = 12.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = palette.accentSky,
+                                                        )
+                                                    }
+                                                }
+                                                if (sourceSizeBytes > 0L) {
+                                                    Text("Original: ${formatBytes(sourceSizeBytes)}", fontSize = 11.sp, color = palette.secondaryInk)
+                                                }
+                                                Slider(value = quality, onValueChange = { quality = it }, valueRange = 10f..100f)
+                                                ScrollablePillRow {
+                                                    OutputFormat.entries.forEach { fmt ->
+                                                        GlassChip(fmt.name, !exportAsPdf && selectedFormat == fmt, {
+                                                            exportAsPdf = false
+                                                            selectedFormat = fmt
+                                                        })
+                                                    }
+                                                    GlassChip("PDF", exportAsPdf, { exportAsPdf = true })
+                                                }
+                                                if (batchProgress > 0f) {
+                                                    Spacer(Modifier.height(8.dp))
+                                                    LinearProgressIndicator(progress = { batchProgress }, modifier = Modifier.fillMaxWidth(), color = palette.accentSky)
+                                                }
+                                                if (batchStatus.isNotEmpty()) {
+                                                    Spacer(Modifier.height(4.dp))
+                                                    Text(batchStatus, fontSize = 12.sp, color = palette.secondaryInk)
+                                                }
+                                            }
+                                        }
+
+                                        "watermark" -> {
+                                            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                                                OutlinedTextField(watermarkText, { watermarkText = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Watermark text") }, singleLine = true)
+                                                Spacer(Modifier.height(8.dp))
+                                                ScrollablePillRow {
+                                                    WatermarkPosition.entries.forEach { pos ->
+                                                        GlassChip(pos.label, watermarkPosition == pos, { watermarkPosition = pos })
+                                                    }
+                                                }
+                                                Spacer(Modifier.height(6.dp))
+                                                ScrollablePillRow {
+                                                    listOf("White", "Black", "Navy", "Red").forEach { cName ->
+                                                        GlassChip(cName, watermarkColorName == cName, { watermarkColorName = cName })
+                                                    }
+                                                }
+                                                Spacer(Modifier.height(6.dp))
+                                                Text("Opacity: ${(watermarkAlpha / 255f * 100).toInt()}%", fontSize = 12.sp, color = palette.primaryInk)
+                                                Slider(value = watermarkAlpha, onValueChange = { watermarkAlpha = it }, valueRange = 30f..255f)
+                                                Text("Size: ${(watermarkSize * 100).toInt()}%", fontSize = 12.sp, color = palette.primaryInk)
+                                                Slider(value = watermarkSize, onValueChange = { watermarkSize = it }, valueRange = 0.025f..0.14f)
+                                            }
+                                        }
+
+                                        "ocr" -> {
+                                            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                                                GlassPill("Recognize Text", accented = true, onClick = {
+                                                    val src = previewBitmap ?: return@GlassPill
+                                                    scope.launch {
+                                                        isBusy = true
+                                                        val ocr = OcrEngine()
+                                                        try {
+                                                            val res = ocr.recognize(src)
+                                                            ocrText = res.fullText
+                                                            toast = "Found ${res.blocks.size} text blocks"
+                                                        } catch (e: Throwable) {
+                                                            toast = "OCR error: ${e.message ?: "Failed"}"
+                                                        } finally {
+                                                            ocr.close()
+                                                            isBusy = false
+                                                        }
+                                                    }
+                                                })
+                                                if (ocrText.isNotBlank()) {
+                                                    Spacer(Modifier.height(8.dp))
+                                                    Text(ocrText, fontSize = 13.sp, color = palette.primaryInk)
+                                                    Spacer(Modifier.height(8.dp))
+                                                    GlassPill("Copy All Text", onClick = {
+                                                        clipboard.setText(AnnotatedString(ocrText))
+                                                        toast = "Copied text to clipboard"
+                                                    })
+                                                }
+                                            }
+                                        }
+
+                                        "palette" -> {
+                                            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                                                GlassPill("Extract Palette (k-means)", accented = true, onClick = {
+                                                    val src = previewBitmap ?: return@GlassPill
+                                                    scope.launch {
+                                                        try {
+                                                            extractedPalette = PaletteExtractor.extract(src, k = 6)
+                                                        } catch (e: Throwable) {
+                                                            toast = "Error: ${e.message ?: "Failed"}"
+                                                        }
+                                                    }
+                                                })
+                                                Spacer(Modifier.height(10.dp))
+                                                ScrollablePillRow {
+                                                    extractedPalette.forEach { swatch ->
+                                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .size(48.dp)
+                                                                    .clip(RoundedCornerShape(10.dp))
+                                                                    .background(Color(swatch.argb))
+                                                                    .clickable {
+                                                                        clipboard.setText(AnnotatedString(swatch.hex))
+                                                                        toast = "Copied ${swatch.hex}"
+                                                                    },
+                                                            )
+                                                            Text(swatch.hex, fontSize = 10.sp, color = palette.primaryInk)
+                                                            Text(
+                                                                "Use BG",
+                                                                fontSize = 10.sp,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                color = palette.accentSky,
+                                                                modifier = Modifier.clickable {
+                                                                    val bgTool = ToolCatalog.all.firstOrNull { it.id == "bg_removal" } ?: return@GlassPill
+                                                                    route = AppRoute.Tool(bgTool, preloadedBgColor = swatch.argb)
+                                                                },
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        "bg_removal" -> {
+                                            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                                                ScrollablePillRow {
+                                                    GlassChip("Transparent", bgReplacementColor == null, { bgReplacementColor = null })
+                                                    GlassChip("White", bgReplacementColor == AndroidColor.WHITE, { bgReplacementColor = AndroidColor.WHITE })
+                                                    GlassChip("Black", bgReplacementColor == AndroidColor.BLACK, { bgReplacementColor = AndroidColor.BLACK })
+                                                }
+                                                Spacer(Modifier.height(10.dp))
+                                                GlassPill("Remove Background", accented = true, onClick = {
+                                                    val src = previewBitmap ?: return@GlassPill
+                                                    scope.launch {
+                                                        isBusy = true
+                                                        try {
+                                                            pushBitmapUndo(workingBitmap)
+                                                            val res = BackgroundRemovalEngine(context).removeBackground(src, bgReplacementColor)
+                                                            workingBitmap = res.bitmap
+                                                            bgStatusLabel = res.statusLabel
+                                                            toast = res.statusLabel
+                                                        } catch (e: Throwable) {
+                                                            toast = "BG removal error: ${e.message ?: "Failed"}"
+                                                        } finally {
+                                                            isBusy = false
+                                                        }
+                                                    }
+                                                })
+                                                if (bgStatusLabel.isNotBlank()) {
+                                                    Spacer(Modifier.height(6.dp))
+                                                    Text(bgStatusLabel, fontSize = 12.sp, color = palette.secondaryInk)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    }
+}
+
+@Composable
+private fun ScrollablePillRow(
+    content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
+}
+
+@Composable
+private fun AdjustSlider(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onStart: () -> Unit = {},
+    onChange: (Float) -> Unit,
+) {
+    val palette = LocalGlassPalette.current
+    var captured by remember { mutableStateOf(false) }
+    Text("$label (${"%.2f".format(value)})", fontSize = 12.sp, color = palette.primaryInk)
+    Slider(
+        value = value,
+        onValueChange = {
+            if (!captured) {
+                captured = true
+                onStart()
+            }
+            onChange(it)
+        },
+        onValueChangeFinished = { captured = false },
+        valueRange = range,
+    )
+}
+
+/**
+ * Instant 0ms GPU ColorFilter combining exposure, contrast, saturation, temperature, tint,
+ * and active filter preset so sliders and filter chips react immediately on screen.
+ */
+private fun buildLiveColorFilter(
+    exposure: Float,
+    contrast: Float,
+    saturation: Float,
+    temperature: Float,
+    tint: Float,
+    filter: FilterPreset,
+): ColorFilter? {
+    val isIdentity = exposure == 0f && contrast == 0f && saturation == 0f &&
+        temperature == 0f && tint == 0f && filter.id == "original"
+    if (isIdentity) return null
+
+    val expScale = 2f.pow(exposure * 1.4f)
+    val cScale = (1f + contrast * 0.9f).coerceAtLeast(0.15f)
+    val cOff = 128f * (1f - cScale)
+    val sat = (1f + saturation).coerceAtLeast(0f)
+
+    val satMatrix = ColorMatrix().apply { setToSaturation(sat) }
+    val rGain = expScale * cScale * (1f + temperature * 0.16f)
+    val gGain = expScale * cScale * (1f - tint * 0.12f)
+    val bGain = expScale * cScale * (1f - temperature * 0.16f)
+
+    val toneMatrix = ColorMatrix(
+        floatArrayOf(
+            rGain, 0f, 0f, 0f, cOff,
+            0f, gGain, 0f, 0f, cOff,
+            0f, 0f, bGain, 0f, cOff,
+            0f, 0f, 0f, 1f, 0f,
+        ),
+    )
+
+    val combined = ColorMatrix()
+    combined.set(toneMatrix)
+    combined.timesAssign(satMatrix)
+
+    if (filter.id != "original") {
+        val f = when {
+            filter.id == "cobalt" || filter.name.contains("Cobalt", true) ->
+                ColorMatrix(floatArrayOf(0.76f, 0f, 0f, 0f, -6f, 0f, 0.90f, 0f, 0f, -2f, 0f, 0f, 1.32f, 0f, 10f, 0f, 0f, 0f, 1f, 0f))
+            filter.name.contains("B&W", true) || filter.name.contains("Mono", true) || filter.name.contains("Noir", true) ->
+                ColorMatrix().apply { setToSaturation(0f) }
+            filter.name.contains("Warm", true) || filter.name.contains("Golden", true) || filter.name.contains("Sepia", true) ->
+                ColorMatrix(floatArrayOf(1.12f, 0f, 0f, 0f, 8f, 0f, 1.02f, 0f, 0f, 2f, 0f, 0f, 0.85f, 0f, -6f, 0f, 0f, 0f, 1f, 0f))
+            filter.name.contains("Cool", true) || filter.name.contains("Ice", true) || filter.name.contains("Nord", true) || filter.name.contains("Glacier", true) ->
+                ColorMatrix(floatArrayOf(0.90f, 0f, 0f, 0f, -4f, 0f, 1.0f, 0f, 0f, 0f, 0f, 0f, 1.15f, 0f, 8f, 0f, 0f, 0f, 1f, 0f))
+            filter.name.contains("Vivid", true) || filter.name.contains("Pop", true) ->
+                ColorMatrix().apply { setToSaturation(1.35f) }
+            filter.name.contains("Fade", true) || filter.name.contains("Matte", true) || filter.name.contains("Vintage", true) ->
+                ColorMatrix(floatArrayOf(0.88f, 0f, 0f, 0f, 20f, 0f, 0.88f, 0f, 0f, 18f, 0f, 0f, 0.84f, 0f, 14f, 0f, 0f, 0f, 1f, 0f))
+            else ->
+                ColorMatrix(floatArrayOf(1.06f, 0f, 0f, 0f, 4f, 0f, 1.02f, 0f, 0f, 0f, 0f, 0f, 0.96f, 0f, 4f, 0f, 0f, 0f, 1f, 0f))
+        }
+        combined.timesAssign(f)
+    }
+
+    return ColorFilter.colorMatrix(combined)
+}
+
+private fun formatBytes(bytes: Long): String {
+    if (bytes <= 0L) return "0 KB"
+    val kb = bytes / 1024.0
+    return if (kb >= 1024.0) {
+        "${"%.2f".format(kb / 1024.0)} MB"
+    } else {
+        "${kb.roundToInt().coerceAtLeast(1)} KB"
+    }
+}
+
+private fun saveToastMessage(res: SaveResult, path: String): String = when (res) {
+    is SaveResult.Success -> "Saved ${res.finalFileName} to $path"
+    is SaveResult.Failure -> "Save failed: ${res.reason}"
+}
+
+private fun resolveDisplayName(context: android.content.Context, uri: Uri): String {
+    return runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }
+    }.getOrNull() ?: uri.lastPathSegment ?: "image.jpg"
+}
+
+private fun resolveFileSize(context: android.content.Context, uri: Uri): Long {
+    val queried = runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
+            if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else 0L
+        } ?: 0L
+    }.getOrDefault(0L)
+    if (queried > 0L) return queried
+    return runCatching {
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            val buf = ByteArray(8192)
+            var total = 0L
+            while (true) {
+                val n = stream.read(buf)
+                if (n <= 0) break
+                total += n
+            }
+            total
+        } ?: 0L
+    }.getOrDefault(0L)
+}

@@ -1,0 +1,59 @@
+package com.glassedit.app.data.batch
+
+import com.glassedit.app.data.imageio.ImageIO
+import com.glassedit.domain.model.ImageItem
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.withPermit
+import java.util.concurrent.atomic.AtomicInteger
+
+data class BatchProgress(
+    val completed: Int,
+    val failed: Int,
+    val total: Int,
+    val currentFile: String,
+) {
+    val fraction: Float get() = if (total == 0) 0f else (completed + failed).toFloat() / total
+}
+
+/**
+ * Bounded batch scheduler using the global Semaphore(2) decode limit on Android.
+ */
+object BatchScheduler {
+
+    suspend fun run(
+        items: List<ImageItem>,
+        onProgress: (BatchProgress) -> Unit,
+        processOne: suspend (ImageItem) -> Result<Unit>,
+    ): BatchProgress = coroutineScope {
+        val completed = AtomicInteger(0)
+        val failed = AtomicInteger(0)
+        val total = items.size
+
+        items.map { item ->
+            async(Dispatchers.Default) {
+                ImageIO.decodeSemaphore.withPermit {
+                    val result = runCatching { processOne(item).getOrThrow() }
+                    if (result.isSuccess) completed.incrementAndGet() else failed.incrementAndGet()
+                    onProgress(
+                        BatchProgress(
+                            completed = completed.get(),
+                            failed = failed.get(),
+                            total = total,
+                            currentFile = item.displayName,
+                        )
+                    )
+                }
+            }
+        }.awaitAll()
+
+        BatchProgress(
+            completed = completed.get(),
+            failed = failed.get(),
+            total = total,
+            currentFile = "",
+        )
+    }
+}

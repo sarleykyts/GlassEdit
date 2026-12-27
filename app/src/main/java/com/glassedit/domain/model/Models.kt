@@ -1,0 +1,190 @@
+package com.glassedit.domain.model
+
+enum class ToolCategory(val label: String) {
+    OPTIMIZE("Optimize"),
+    TRANSFORM("Transform"),
+    EDIT("Edit"),
+    AI("On-Device AI"),
+    UTILITY("Utility"),
+}
+
+enum class GlassThemeMode(val displayName: String) {
+    AMOLED("AMOLED"),
+    GLACIER("Glacier"),
+    VINTAGE("Vintage"),
+}
+
+data class ToolDescriptor(
+    val id: String,
+    val name: String,
+    val category: ToolCategory,
+    val description: String,
+    val isBatchCapable: Boolean = false,
+    val usesAiModel: Boolean = false,
+)
+
+data class ImageItem(
+    val id: String,
+    val uriString: String,
+    val displayName: String,
+    val width: Int,
+    val height: Int,
+    val sizeBytes: Long,
+    val mimeType: String,
+    val lastModifiedEpochMs: Long = 0L,
+)
+
+data class AdjustmentParams(
+    val exposure: Float = 0f,
+    val contrast: Float = 0f,
+    val highlights: Float = 0f,
+    val shadows: Float = 0f,
+    val vibrance: Float = 0f,
+    val saturation: Float = 0f,
+    val temperature: Float = 0f,
+    val tint: Float = 0f,
+    val sharpness: Float = 0f,
+    val noiseReduction: Float = 0f,
+    val clarity: Float = 0f,
+    val vignette: Float = 0f,
+    val curveLift: Float = 0f,
+    val curveGamma: Float = 1f,
+    val curveGain: Float = 1f,
+) {
+    val isIdentity: Boolean
+        get() = exposure == 0f && contrast == 0f && highlights == 0f &&
+            shadows == 0f && vibrance == 0f && saturation == 0f &&
+            temperature == 0f && tint == 0f && sharpness == 0f &&
+            noiseReduction == 0f && clarity == 0f && vignette == 0f &&
+            curveLift == 0f && curveGamma == 1f && curveGain == 1f
+}
+
+data class FilterPreset(
+    val id: String,
+    val name: String,
+    val matrix: FloatArray,
+    val lutName: String? = null,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is FilterPreset) return false
+        return id == other.id && name == other.name &&
+            matrix.contentEquals(other.matrix) && lutName == other.lutName
+    }
+
+    override fun hashCode(): Int {
+        var result = id.hashCode()
+        result = 31 * result + name.hashCode()
+        result = 31 * result + matrix.contentHashCode()
+        result = 31 * result + (lutName?.hashCode() ?: 0)
+        return result
+    }
+}
+
+data class EditRecipe(
+    val adjustments: AdjustmentParams = AdjustmentParams(),
+    val filterChain: List<FilterPreset> = emptyList(),
+    val rotationDegrees: Float = 0f,
+    val fitToRatio: Boolean = false,
+    val targetRatioLabel: String? = null,
+    val jpegQuality: Int = 90,
+)
+
+enum class BatchJobStatus { QUEUED, RUNNING, SUCCEEDED, FAILED, CANCELLED }
+
+data class BatchJob(
+    val id: String,
+    val items: List<ImageItem>,
+    val toolId: String,
+    val completedCount: Int = 0,
+    val failedCount: Int = 0,
+    val status: BatchJobStatus = BatchJobStatus.QUEUED,
+    val lastError: String? = null,
+) {
+    val progress: Float
+        get() = if (items.isEmpty()) 0f else (completedCount + failedCount).toFloat() / items.size
+}
+
+data class PaletteColor(
+    val hex: String,
+    val argb: Int,
+    val population: Int,
+    val hsl: FloatArray,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is PaletteColor) return false
+        return hex == other.hex && argb == other.argb &&
+            population == other.population && hsl.contentEquals(other.hsl)
+    }
+
+    override fun hashCode(): Int {
+        var result = hex.hashCode()
+        result = 31 * result + argb
+        result = 31 * result + population
+        result = 31 * result + hsl.contentHashCode()
+        return result
+    }
+}
+
+data class PassportPreset(
+    val id: String,
+    val label: String,
+    val widthMm: Int,
+    val heightMm: Int,
+    val widthPx300Dpi: Int,
+    val heightPx300Dpi: Int,
+    val ratioLabel: String,
+) {
+    val aspectRatio: Float get() = widthPx300Dpi.toFloat() / heightPx300Dpi.toFloat()
+}
+
+data class NormalizedRect(
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
+)
+
+object ToolCatalog {
+    // Fit-to-Ratio and Passport Size are integrated directly inside Crop & Rotate.
+    val all: List<ToolDescriptor> = listOf(
+        ToolDescriptor("compress", "Compress", ToolCategory.OPTIMIZE, "Single & batch file size reduction", isBatchCapable = true),
+        ToolDescriptor("adjust", "Adjust & Filters", ToolCategory.EDIT, "Tone, color, vignette & 19 filters incl. Cobalt", isBatchCapable = true),
+        ToolDescriptor("crop_rotate", "Crop & Rotate", ToolCategory.TRANSFORM, "Crop, rotate, Distort, Free Edit & Passport", isBatchCapable = false),
+        ToolDescriptor("cut_merge", "Cut & Merge", ToolCategory.UTILITY, "Visual cut lines, 5-way zoom & landscape/portrait", isBatchCapable = false),
+        ToolDescriptor("collage", "Collage", ToolCategory.UTILITY, "2–5 images, shapes, border gap & zoom", isBatchCapable = false),
+        ToolDescriptor("layers", "Layers & Objects", ToolCategory.EDIT, "Multi-image layers, transform, opacity & order", isBatchCapable = false),
+        ToolDescriptor("draw", "Draw", ToolCategory.EDIT, "Freehand brush drawing on images with zoom", isBatchCapable = false),
+        ToolDescriptor("retouch", "Photo Retouch", ToolCategory.EDIT, "Smooth skin, whiten teeth, red-eye & blemishes", isBatchCapable = false),
+        ToolDescriptor("signature", "Signature Creator", ToolCategory.UTILITY, "Draw & export transparent PNG signatures", isBatchCapable = false),
+        ToolDescriptor("stamp_editor", "Stamp Editor", ToolCategory.UTILITY, "Extract, import, place & move stamps", isBatchCapable = false),
+        ToolDescriptor("shadow_removal", "Shadow Removal", ToolCategory.EDIT, "Even out shadows for crisp document reading", isBatchCapable = false),
+        ToolDescriptor("batch_rename", "Batch Rename", ToolCategory.UTILITY, "Prefix, suffix, date, regex & case patterns", isBatchCapable = true),
+        ToolDescriptor("palette", "Color Palette", ToolCategory.UTILITY, "Pure-Kotlin k-means swatch extractor", isBatchCapable = false),
+        ToolDescriptor("ocr", "OCR Text Copy", ToolCategory.AI, "Offline Latin text recognition & copy", usesAiModel = true),
+        ToolDescriptor("text_eraser", "Text Eraser", ToolCategory.AI, "Keyword erase, auto OCR or zoomable brush", usesAiModel = true),
+        ToolDescriptor("text_blur", "Text Blur", ToolCategory.AI, "Auto OCR or zoomable manual brush blur", usesAiModel = true),
+        ToolDescriptor("text_highlight", "Text Highlight", ToolCategory.AI, "Color highlights with exact keyword match", usesAiModel = true),
+        ToolDescriptor("text_editor", "Text Editor", ToolCategory.AI, "Find/remove, find/replace or add image text", usesAiModel = true),
+        ToolDescriptor("bg_removal", "Background Removal", ToolCategory.AI, "Cutout & background color replacement", usesAiModel = true),
+        ToolDescriptor("watermark", "Watermark", ToolCategory.UTILITY, "Live text watermark (corner, center, tiled)", isBatchCapable = true),
+        ToolDescriptor("convert", "Format Convert", ToolCategory.OPTIMIZE, "Convert JPEG, PNG, WebP & PDF (EXIF stripped)", isBatchCapable = true),
+    )
+
+    val passportPresets: List<PassportPreset> = listOf(
+        PassportPreset("general", "General (35×45)", 35, 45, 413, 531, "7:9"),
+        PassportPreset("us_visa", "US Visa (51×51)", 51, 51, 600, 600, "1:1"),
+        PassportPreset("schengen", "Schengen (35×45)", 35, 45, 413, 531, "7:9"),
+        PassportPreset("china", "China (33×48)", 33, 48, 390, 567, "11:16"),
+    )
+
+    val aspectRatios: List<Pair<String, Float>> = listOf(
+        "1:1" to 1f,
+        "4:5" to 4f / 5f,
+        "3:2" to 3f / 2f,
+        "16:9" to 16f / 9f,
+        "9:16" to 9f / 16f,
+        "35:45" to 35f / 45f,
+    )
+}
