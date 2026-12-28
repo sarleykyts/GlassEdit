@@ -561,8 +561,8 @@ fun GlassEditAppRoot(
                 // Bind top-level picker callbacks to the active tool safely
                 LaunchedEffect(tool.id, collageCount) {
                     activePickerToolId = tool.id
-                    onSingleUriPicked = { owner, uri ->
-                        if (owner != null && owner != tool.id) return@onSingleUriPicked
+                    onSingleUriPicked = singlePick@{ owner, uri ->
+                        if (owner != null && owner != tool.id) return@singlePick
                         selectedUri = uri
                         manualStrokes.clear()
                         bitmapUndoStack.clear()
@@ -591,8 +591,8 @@ fun GlassEditAppRoot(
                             }
                         }
                     }
-                    onCollageUrisPicked = { owner, uris ->
-                        if (owner != null && owner != tool.id) return@onCollageUrisPicked
+                    onCollageUrisPicked = collagePick@{ owner, uris ->
+                        if (owner != null && owner != tool.id) return@collagePick
                         scope.launch {
                             try {
                                 val appResolver = context.applicationContext.contentResolver
@@ -611,14 +611,14 @@ fun GlassEditAppRoot(
                             }
                         }
                     }
-                    onBatchUrisPicked = { owner, uris ->
-                        if (owner != null && owner != tool.id) return@onBatchUrisPicked
+                    onBatchUrisPicked = batchPick@{ owner, uris ->
+                        if (owner != null && owner != tool.id) return@batchPick
                         batchUris.clear()
                         uris.forEach { u -> batchUris.add(u to resolveDisplayName(context, u)) }
                         toast = "Selected ${batchUris.size} images"
                     }
-                    onLayerUriPicked = { owner, uri ->
-                        if (owner != null && owner != tool.id) return@onLayerUriPicked
+                    onLayerUriPicked = layerPick@{ owner, uri ->
+                        if (owner != null && owner != tool.id) return@layerPick
                         scope.launch {
                             try {
                                 val bmp = ImageIO.decodePreview(context.applicationContext.contentResolver, uri, maxEdge = 1024)
