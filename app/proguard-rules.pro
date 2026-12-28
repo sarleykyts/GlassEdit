@@ -8,3 +8,8 @@
 
 # Keep Kyant Backdrop render layer APIs
 -keep class com.kyant.backdrop.** { *; }
+
+# Keep JNI bridge methods for Croply native C++ pixel engine
+-keep class com.glassedit.app.processing.cpp.CroplyNativeBridge {
+    native <methods>;
+}

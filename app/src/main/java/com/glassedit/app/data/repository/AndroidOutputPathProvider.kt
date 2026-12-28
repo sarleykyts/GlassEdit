@@ -8,6 +8,7 @@ import android.provider.DocumentsContract
 import android.provider.MediaStore
 import com.glassedit.domain.usecase.OutputPathProvider
 import com.glassedit.domain.usecase.SaveResult
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -82,7 +83,9 @@ class AndroidOutputPathProvider(
         }
 
         SaveResult.Success(location = newUri.toString(), finalFileName = safeName)
-    } catch (e: Throwable) {
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (e: Exception) {
         SaveResult.Failure(e.message ?: "Custom folder write failed", e)
     }
 
@@ -137,19 +140,24 @@ class AndroidOutputPathProvider(
             }
             resolver.update(uri, publishValues, null, null)
             SaveResult.Success(location = uri.toString(), finalFileName = safeName)
-        } catch (writeError: Throwable) {
+        } catch (ce: CancellationException) {
+            runCatching { resolver.delete(uri, null, null) }
+            throw ce
+        } catch (writeError: Exception) {
             runCatching { resolver.delete(uri, null, null) }
             SaveResult.Failure("Failed writing bytes to $safeName", writeError)
         }
-    } catch (e: Throwable) {
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (e: Exception) {
         SaveResult.Failure(e.message ?: "Unknown MediaStore write error", e)
     }
 
     fun listExistingNames(): Set<String> = runCatching {
         val names = mutableSetOf<String>()
         val projection = arrayOf(MediaStore.Downloads.DISPLAY_NAME)
-        val selection = "${MediaStore.Downloads.RELATIVE_PATH} LIKE ?"
-        val args = arrayOf("$DEFAULT_RELATIVE_PATH%")
+        val selection = "${MediaStore.Downloads.RELATIVE_PATH} = ? OR ${MediaStore.Downloads.RELATIVE_PATH} LIKE ?"
+        val args = arrayOf(DEFAULT_RELATIVE_PATH, "$DEFAULT_RELATIVE_PATH/%")
         resolver.query(
             MediaStore.Downloads.EXTERNAL_CONTENT_URI,
             projection,
@@ -183,6 +191,7 @@ class AndroidOutputPathProvider(
             .replace(Regex("[\u0000-\u001F\u007F:*?\"<>|]"), "_")
             .trim()
             .trimStart('.')
+            .trimEnd('.')
         return (if (noPath.isBlank()) "croply_output" else noPath).take(120)
     }
 

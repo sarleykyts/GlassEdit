@@ -2,6 +2,7 @@ package com.glassedit.app.data.batch
 
 import com.glassedit.app.data.imageio.ImageIO
 import com.glassedit.domain.model.ImageItem
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -35,8 +36,15 @@ object BatchScheduler {
         items.map { item ->
             async(Dispatchers.Default) {
                 ImageIO.decodeSemaphore.withPermit {
-                    val result = runCatching { processOne(item).getOrThrow() }
-                    if (result.isSuccess) completed.incrementAndGet() else failed.incrementAndGet()
+                    val success = try {
+                        processOne(item).getOrThrow()
+                        true
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (_: Exception) {
+                        false
+                    }
+                    if (success) completed.incrementAndGet() else failed.incrementAndGet()
                     onProgress(
                         BatchProgress(
                             completed = completed.get(),

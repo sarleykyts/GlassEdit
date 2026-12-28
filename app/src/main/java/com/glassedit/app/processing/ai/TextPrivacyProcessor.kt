@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
+import com.glassedit.app.processing.cpp.CroplyNativeBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -275,8 +276,14 @@ object TextPrivacyProcessor {
             val top = (rawRect.top - paddingPx).coerceIn(0, h - 1)
             val right = (rawRect.right + paddingPx).coerceIn(left + 1, w)
             val bottom = (rawRect.bottom + paddingPx).coerceIn(top + 1, h)
+            val clampedRadius = blurRadius.coerceIn(3, 24)
+            if (CroplyNativeBridge.isAvailable &&
+                CroplyNativeBridge.nativeBoxBlurRectInPlace(out, left, top, right, bottom, clampedRadius)
+            ) {
+                continue
+            }
             val sub = Bitmap.createBitmap(out, left, top, right - left, bottom - top)
-            val blurred = boxBlurCpu(sub, radius = blurRadius.coerceIn(3, 24))
+            val blurred = boxBlurCpu(sub, radius = clampedRadius)
             canvas.drawBitmap(blurred, left.toFloat(), top.toFloat(), null)
             sub.recycle()
             blurred.recycle()

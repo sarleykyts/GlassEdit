@@ -117,7 +117,9 @@ object CollageRenderer {
         shape: CollageShape = CollageShape.RECTANGLE,
         backgroundColor: Int = Color.WHITE,
     ): Bitmap = withContext(Dispatchers.Default) {
-        val out = Bitmap.createBitmap(outputWidth, outputHeight, Bitmap.Config.ARGB_8888)
+        val safeOutW = outputWidth.coerceAtLeast(1)
+        val safeOutH = outputHeight.coerceAtLeast(1)
+        val out = Bitmap.createBitmap(safeOutW, safeOutH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         canvas.drawColor(backgroundColor)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -125,11 +127,12 @@ object CollageRenderer {
 
         template.slots.forEachIndexed { idx, slot ->
             val bmp = bitmaps.getOrNull(idx) ?: return@forEachIndexed
+            if (bmp.isRecycled || bmp.width <= 0 || bmp.height <= 0) return@forEachIndexed
             val t = transforms.getOrElse(idx) { CollageCellTransform() }
-            val cellLeft = slot.left * outputWidth + halfGap
-            val cellTop = slot.top * outputHeight + halfGap
-            val cellRight = slot.right * outputWidth - halfGap
-            val cellBottom = slot.bottom * outputHeight - halfGap
+            val cellLeft = slot.left * safeOutW + halfGap
+            val cellTop = slot.top * safeOutH + halfGap
+            val cellRight = slot.right * safeOutW - halfGap
+            val cellBottom = slot.bottom * safeOutH - halfGap
             val cellW = (cellRight - cellLeft).coerceAtLeast(1f)
             val cellH = (cellBottom - cellTop).coerceAtLeast(1f)
 

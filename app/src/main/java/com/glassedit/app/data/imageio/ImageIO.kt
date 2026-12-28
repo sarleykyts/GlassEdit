@@ -56,24 +56,41 @@ object ImageIO {
         maxEdge: Int = 1024,
     ): Bitmap = withContext(Dispatchers.IO) {
         decodeSemaphore.withPermit {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            resolver.openInputStream(uri)?.use { input ->
-                BitmapFactory.decodeStream(input, null, bounds)
-            }
-            val srcMax = maxOf(bounds.outWidth, bounds.outHeight).coerceAtLeast(1)
-            var sample = 1
-            while (srcMax / (sample * 2) >= maxEdge) {
-                sample *= 2
-            }
-            resolver.openInputStream(uri)?.use { input ->
-                val opts = BitmapFactory.Options().apply {
-                    inSampleSize = sample
-                    inPreferredConfig = Bitmap.Config.ARGB_8888
-                    inMutable = true
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val source = ImageDecoder.createSource(resolver, uri)
+                ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                    val srcMax = maxOf(info.size.width, info.size.height).coerceAtLeast(1)
+                    var sample = 1
+                    while (srcMax / (sample * 2) >= maxEdge) {
+                        sample *= 2
+                    }
+                    decoder.setTargetSampleSize(sample)
+                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    decoder.isMutableRequired = true
                 }
-                BitmapFactory.decodeStream(input, null, opts)
-                    ?: error("Failed to decode preview from $uri")
-            } ?: error("Cannot open input stream for $uri")
+            } else {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                resolver.openInputStream(uri)?.use { input ->
+                    BitmapFactory.decodeStream(input, null, bounds)
+                }
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                    error("Failed to read image bounds from $uri")
+                }
+                val srcMax = maxOf(bounds.outWidth, bounds.outHeight)
+                var sample = 1
+                while (srcMax / (sample * 2) >= maxEdge) {
+                    sample *= 2
+                }
+                resolver.openInputStream(uri)?.use { input ->
+                    val opts = BitmapFactory.Options().apply {
+                        inSampleSize = sample
+                        inPreferredConfig = Bitmap.Config.ARGB_8888
+                        inMutable = true
+                    }
+                    BitmapFactory.decodeStream(input, null, opts)
+                        ?: error("Failed to decode preview from $uri")
+                } ?: error("Cannot open input stream for $uri")
+            }
         }
     }
 

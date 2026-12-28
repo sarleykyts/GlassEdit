@@ -9,6 +9,7 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.graphics.RectF
+import com.glassedit.app.processing.cpp.CroplyNativeBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.PI
@@ -133,6 +134,20 @@ object LayersRenderer {
         val adaptiveBase = minOf(whiteThreshold.toFloat(), paperLum - 18f).coerceIn(115f, 248f)
         val feather = 26f
 
+        if (CroplyNativeBridge.isAvailable) {
+            val outBmp = safe.copy(Bitmap.Config.ARGB_8888, true)
+            val ok = CroplyNativeBridge.nativeExtractTransparentStampInPlace(
+                outBmp,
+                paperR,
+                paperG,
+                paperB,
+                adaptiveBase,
+                feather,
+            )
+            if (ok) return@withContext outBmp
+            if (!outBmp.isRecycled) outBmp.recycle()
+        }
+
         for (i in pix.indices) {
             val p = pix[i]
             val r = (p shr 16) and 0xFF
@@ -162,11 +177,15 @@ object LayersRenderer {
             if (alpha == 0) {
                 pix[i] = 0
             } else if (alpha < 235) {
-                // Halo suppression: un-mix white/paper fringe so edges look crisp and authentic
-                val af = alpha / 255f
-                val outR = (((r - paperR * (1f - af)) / af.coerceAtLeast(0.25f))).roundToInt().coerceIn(0, 255)
-                val outG = (((g - paperG * (1f - af)) / af.coerceAtLeast(0.25f))).roundToInt().coerceIn(0, 255)
-                val outB = (((b - paperB * (1f - af)) / af.coerceAtLeast(0.25f))).roundToInt().coerceIn(0, 255)
+                // Halo suppression: un-mix white/paper fringe, then premultiply for ARGB_8888
+                val afRaw = alpha / 255f
+                val af = afRaw.coerceAtLeast(0.25f)
+                val straightR = (((r - paperR * (1f - afRaw)) / af)).roundToInt().coerceIn(0, 255)
+                val straightG = (((g - paperG * (1f - afRaw)) / af)).roundToInt().coerceIn(0, 255)
+                val straightB = (((b - paperB * (1f - afRaw)) / af)).roundToInt().coerceIn(0, 255)
+                val outR = (straightR * afRaw).roundToInt().coerceIn(0, alpha)
+                val outG = (straightG * afRaw).roundToInt().coerceIn(0, alpha)
+                val outB = (straightB * afRaw).roundToInt().coerceIn(0, alpha)
                 pix[i] = (alpha shl 24) or (outR shl 16) or (outG shl 8) or outB
             } else {
                 pix[i] = (alpha shl 24) or (r shl 16) or (g shl 8) or b

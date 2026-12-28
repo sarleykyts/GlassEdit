@@ -3,6 +3,7 @@ package com.glassedit.app.processing.utility
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import com.glassedit.app.processing.cpp.CroplyNativeBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -28,6 +29,20 @@ object RetouchProcessor {
         removeBlemishes: Float = 0f,
     ): Bitmap = withContext(Dispatchers.Default) {
         val safe = ensureArgb(source)
+        if (CroplyNativeBridge.isAvailable) {
+            val outBmp = safe.copy(Bitmap.Config.ARGB_8888, true)
+            val ok = CroplyNativeBridge.nativeRetouchInPlace(
+                outBmp,
+                smoothSkin,
+                whitenTeeth,
+                reduceRedEye,
+                portraitBoost,
+                removeBlemishes,
+            )
+            if (safe !== source && !safe.isRecycled) safe.recycle()
+            if (ok) return@withContext outBmp
+            if (!outBmp.isRecycled) outBmp.recycle()
+        }
         val w = safe.width
         val h = safe.height
         val pix = IntArray(w * h)

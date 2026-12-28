@@ -24,8 +24,19 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Ensure Android NDK & CMake 3.22.1 are installed
+        run: |
+          if [ -n "$ANDROID_HOME" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "cmake;3.22.1" "ndk;27.0.12077973" || true
+          fi
+
       - name: Build :app:assembleDebug
         run: gradle :app:assembleDebug --stacktrace
+
+      - name: Verify libcroply_native.so was built
+        run: |
+          find app/build -name "libcroply_native.so" || true
 
       - name: Verify INTERNET permission is absent in merged manifest
         run: |

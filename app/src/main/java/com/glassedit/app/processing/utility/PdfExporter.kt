@@ -45,4 +45,47 @@ object PdfExporter {
             pdf.close()
         }
     }
+
+    suspend fun exportStreamingToPdf(
+        count: Int,
+        bitmapProvider: suspend (Int) -> Bitmap,
+        shouldRecycle: Boolean = true,
+    ): ByteArray = withContext(Dispatchers.Default) {
+        val pdf = PdfDocument()
+        try {
+            for (idx in 0 until count) {
+                val bmp = bitmapProvider(idx)
+                try {
+                    val safeW = bmp.width.coerceAtLeast(1)
+                    val safeH = bmp.height.coerceAtLeast(1)
+                    val maxDim = 1600f
+                    val scale = if (maxOf(safeW, safeH) > maxDim) maxDim / maxOf(safeW, safeH) else 1f
+                    val pageW = (safeW * scale).toInt().coerceAtLeast(1)
+                    val pageH = (safeH * scale).toInt().coerceAtLeast(1)
+
+                    val pageInfo = PdfDocument.PageInfo.Builder(pageW, pageH, idx + 1).create()
+                    val page = pdf.startPage(pageInfo)
+                    val drawBmp = if (scale < 1f) {
+                        Bitmap.createScaledBitmap(bmp, pageW, pageH, true)
+                    } else {
+                        bmp
+                    }
+                    page.canvas.drawBitmap(drawBmp, 0f, 0f, null)
+                    pdf.finishPage(page)
+                    if (drawBmp !== bmp && !drawBmp.isRecycled) {
+                        drawBmp.recycle()
+                    }
+                } finally {
+                    if (shouldRecycle && !bmp.isRecycled) {
+                        bmp.recycle()
+                    }
+                }
+            }
+            val out = ByteArrayOutputStream()
+            pdf.writeTo(out)
+            out.toByteArray()
+        } finally {
+            pdf.close()
+        }
+    }
 }

@@ -9,6 +9,7 @@ import com.glassedit.domain.model.AdjustmentParams
 import com.glassedit.domain.model.FilterPreset
 import com.glassedit.domain.usecase.FilterLibrary
 import com.glassedit.util.ColorMatrixMath
+import com.glassedit.app.processing.cpp.CroplyNativeBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -104,6 +105,9 @@ object AdjustmentsProcessor {
     }
 
     private fun applyVignette(bitmap: Bitmap, strength: Float) {
+        if (CroplyNativeBridge.isAvailable && CroplyNativeBridge.nativeVignetteInPlace(bitmap, strength)) {
+            return
+        }
         val w = bitmap.width
         val h = bitmap.height
         val pixels = IntArray(w * h)

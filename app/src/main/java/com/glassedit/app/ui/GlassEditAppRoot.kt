@@ -530,7 +530,7 @@ fun GlassEditAppRoot(
                         editorTextInput = ""
                         scope.launch {
                             try {
-                                val bmp = ImageIO.decodePreview(context.contentResolver, uri, maxEdge = 1280)
+                                val bmp = ImageIO.decodePreview(context.applicationContext.contentResolver, uri, maxEdge = 1024)
                                 val sizeBytes = withContext(Dispatchers.IO) { resolveFileSize(context, uri) }
                                 sourceSizeBytes = sizeBytes
                                 estimatedSizeBytes = sizeBytes
@@ -957,24 +957,38 @@ fun GlassEditAppRoot(
 
                                     "compress", "convert" -> {
                                         if (exportAsPdf) {
-                                            val bitmapsForPdf = if (batchUris.isNotEmpty()) {
-                                                batchUris.map { (uri, _) -> ImageIO.decodeFull(context.contentResolver, uri) }
+                                            val appResolver = context.applicationContext.contentResolver
+                                            val pageCount = if (batchUris.isNotEmpty()) batchUris.size else 1
+                                            val pdfBytes = if (batchUris.isNotEmpty()) {
+                                                PdfExporter.exportStreamingToPdf(
+                                                    count = batchUris.size,
+                                                    bitmapProvider = { idx ->
+                                                        batchProgress = (idx + 1).toFloat() / batchUris.size.coerceAtLeast(1)
+                                                        ImageIO.decodeFull(appResolver, batchUris[idx].first)
+                                                    },
+                                                    shouldRecycle = true,
+                                                )
                                             } else {
-                                                listOf(workingBitmap ?: return@launch)
+                                                PdfExporter.exportToPdf(listOf(workingBitmap ?: return@launch))
                                             }
-                                            val pdfBytes = PdfExporter.exportToPdf(bitmapsForPdf)
                                             val name = "Croply_${System.currentTimeMillis()}.pdf"
                                             val res = outputProvider.writeBytes(name, "application/pdf", pdfBytes)
-                                            batchStatus = "Saved PDF (${bitmapsForPdf.size} page${if (bitmapsForPdf.size == 1) "" else "s"})"
+                                            batchStatus = "Saved PDF ($pageCount page${if (pageCount == 1) "" else "s"})"
                                             toast = saveToastMessage(res, outputProvider.displayPath)
                                         } else if (batchUris.isNotEmpty()) {
                                             var savedCount = 0
+                                            val appResolver = context.applicationContext.contentResolver
+                                            val appCacheDir = context.applicationContext.cacheDir
                                             batchUris.forEachIndexed { idx, (uri, origName) ->
-                                                val bmp = ImageIO.decodeFull(context.contentResolver, uri)
-                                                val bytes = ImageOptimizer.compress(bmp, quality.toInt(), selectedFormat, cacheDir = context.cacheDir)
-                                                val base = origName.substringBeforeLast('.')
-                                                val res = outputProvider.writeBytes("${base}_ge.${selectedFormat.extension}", selectedFormat.mimeType, bytes)
-                                                if (res is SaveResult.Success) savedCount++
+                                                val bmp = ImageIO.decodeFull(appResolver, uri)
+                                                try {
+                                                    val bytes = ImageOptimizer.compress(bmp, quality.toInt(), selectedFormat, cacheDir = appCacheDir)
+                                                    val base = origName.substringBeforeLast('.')
+                                                    val res = outputProvider.writeBytes("${base}_ge.${selectedFormat.extension}", selectedFormat.mimeType, bytes)
+                                                    if (res is SaveResult.Success) savedCount++
+                                                } finally {
+                                                    if (!bmp.isRecycled) bmp.recycle()
+                                                }
                                                 batchProgress = (idx + 1).toFloat() / batchUris.size.coerceAtLeast(1)
                                             }
                                             batchStatus = "Saved $savedCount/${batchUris.size} to ${outputProvider.displayPath}"
@@ -3305,22 +3319,24 @@ private fun saveToastMessage(res: SaveResult, path: String): String = when (res)
 }
 
 private fun resolveDisplayName(context: android.content.Context, uri: Uri): String {
+    val resolver = context.applicationContext.contentResolver
     return runCatching {
-        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
             if (c.moveToFirst()) c.getString(0) else null
         }
     }.getOrNull() ?: uri.lastPathSegment ?: "image.jpg"
 }
 
 private fun resolveFileSize(context: android.content.Context, uri: Uri): Long {
+    val resolver = context.applicationContext.contentResolver
     val queried = runCatching {
-        context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
+        resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
             if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else 0L
         } ?: 0L
     }.getOrDefault(0L)
     if (queried > 0L) return queried
     return runCatching {
-        context.contentResolver.openInputStream(uri)?.use { stream ->
+        resolver.openInputStream(uri)?.use { stream ->
             val buf = ByteArray(8192)
             var total = 0L
             while (true) {
