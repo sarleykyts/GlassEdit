@@ -16,6 +16,16 @@ data class FreehandDrawStroke(
     val alpha: Float = 1f,
 )
 
+data class TextStickerSpec(
+    val text: String,
+    val colorArgb: Int = Color.WHITE,
+    val sizeNorm: Float = 0.08f,
+    val posXNorm: Float = 0.5f,
+    val posYNorm: Float = 0.5f,
+    val rotationDegrees: Float = 0f,
+    val scale: Float = 1f,
+)
+
 data class TableSpec(
     val rows: Int = 3,
     val cols: Int = 3,
@@ -23,11 +33,13 @@ data class TableSpec(
     val posXNorm: Float = 0.5f,
     val posYNorm: Float = 0.5f,
     val widthNorm: Float = 0.80f,
-    val headerBgArgb: Int = Color.rgb(19, 41, 75),
-    val headerTextArgb: Int = Color.WHITE,
+    val rowHeightNorm: Float = 0.085f,
+    val transparentBg: Boolean = true,
+    val headerBgArgb: Int = Color.argb(90, 19, 41, 75),
+    val headerTextArgb: Int = Color.BLACK,
     val bodyBgArgb: Int = Color.argb(235, 255, 255, 255),
     val bodyTextArgb: Int = Color.BLACK,
-    val borderArgb: Int = Color.rgb(110, 128, 150),
+    val borderArgb: Int = Color.argb(220, 30, 41, 59),
 )
 
 object TableAndDrawRenderer {
@@ -44,6 +56,7 @@ object TableAndDrawRenderer {
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
+            isDither = true
         }
         for (s in strokes) {
             if (s.points.isEmpty()) continue
@@ -58,14 +71,46 @@ object TableAndDrawRenderer {
                 paint.style = Paint.Style.STROKE
             } else {
                 val path = Path()
-                s.points.forEachIndexed { idx, (nx, ny) ->
-                    val x = nx * out.width
-                    val y = ny * out.height
-                    if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                var prevX = s.points[0].first * out.width
+                var prevY = s.points[0].second * out.height
+                path.moveTo(prevX, prevY)
+                for (i in 1 until s.points.size) {
+                    val cx = s.points[i].first * out.width
+                    val cy = s.points[i].second * out.height
+                    path.quadTo(prevX, prevY, (prevX + cx) * 0.5f, (prevY + cy) * 0.5f)
+                    prevX = cx
+                    prevY = cy
                 }
+                path.lineTo(prevX, prevY)
                 canvas.drawPath(path, paint)
             }
         }
+        out
+    }
+
+    suspend fun renderTextSticker(
+        source: Bitmap,
+        sticker: TextStickerSpec,
+    ): Bitmap = withContext(Dispatchers.Default) {
+        val out = ensureMutableArgb(source)
+        if (sticker.text.isBlank()) return@withContext out
+        val canvas = Canvas(out)
+        val cx = out.width * sticker.posXNorm.coerceIn(0.02f, 0.98f)
+        val cy = out.height * sticker.posYNorm.coerceIn(0.02f, 0.98f)
+        val textSize = (minOf(out.width, out.height) * sticker.sizeNorm * sticker.scale).coerceIn(18f, 260f)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = sticker.colorArgb
+            this.textSize = textSize
+            isFakeBoldText = true
+            textAlign = Paint.Align.CENTER
+            val isDark = (Color.red(sticker.colorArgb) * 30 + Color.green(sticker.colorArgb) * 59 + Color.blue(sticker.colorArgb) * 11) / 100 < 128
+            setShadowLayer(6f, 2f, 2f, if (isDark) Color.argb(180, 255, 255, 255) else Color.argb(190, 0, 0, 0))
+        }
+        canvas.save()
+        canvas.rotate(sticker.rotationDegrees, cx, cy)
+        val ty = cy - (paint.descent() + paint.ascent()) * 0.5f
+        canvas.drawText(sticker.text, cx, ty, paint)
+        canvas.restore()
         out
     }
 
@@ -78,8 +123,8 @@ object TableAndDrawRenderer {
         val cCount = spec.cols.coerceIn(1, 6)
         val canvas = Canvas(out)
 
-        val tableW = out.width * spec.widthNorm.coerceIn(0.3f, 0.96f)
-        val rowH = (minOf(out.width, out.height) * 0.085f).coerceIn(32f, 110f)
+        val tableW = out.width * spec.widthNorm.coerceIn(0.20f, 0.98f)
+        val rowH = (minOf(out.width, out.height) * spec.rowHeightNorm.coerceIn(0.04f, 0.18f)).coerceIn(24f, 160f)
         val tableH = rowH * rCount
         val left = (out.width * spec.posXNorm - tableW * 0.5f).coerceIn(4f, (out.width - tableW - 4f).coerceAtLeast(4f))
         val top = (out.height * spec.posYNorm - tableH * 0.5f).coerceIn(4f, (out.height - tableH - 4f).coerceAtLeast(4f))
@@ -93,7 +138,6 @@ object TableAndDrawRenderer {
         }
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textAlign = Paint.Align.CENTER
-            textSize = (rowH * 0.38f).coerceIn(14f, 40f)
         }
 
         for (r in 0 until rCount) {
@@ -102,22 +146,26 @@ object TableAndDrawRenderer {
                 val cl = left + c * cellW
                 val ct = top + r * rowH
                 val rect = RectF(cl, ct, cl + cellW, ct + rowH)
-                bgPaint.color = when {
-                    isHeader -> spec.headerBgArgb
-                    r % 2 == 0 -> Color.argb(242, 241, 245, 249)
-                    else -> spec.bodyBgArgb
+                if (!spec.transparentBg) {
+                    bgPaint.color = when {
+                        isHeader -> Color.rgb(19, 41, 75)
+                        r % 2 == 0 -> Color.argb(242, 241, 245, 249)
+                        else -> spec.bodyBgArgb
+                    }
+                    canvas.drawRect(rect, bgPaint)
+                } else if (isHeader) {
+                    bgPaint.color = Color.argb(45, 19, 41, 75)
+                    canvas.drawRect(rect, bgPaint)
                 }
-                canvas.drawRect(rect, bgPaint)
                 canvas.drawRect(rect, borderPaint)
 
                 val idx = r * cCount + c
                 val raw = spec.cellData.getOrNull(idx)?.trim().orEmpty()
                 var label = if (raw.isNotEmpty()) raw else if (isHeader) "Col ${c + 1}" else "R${r}C${c + 1}"
-                textPaint.color = if (isHeader) spec.headerTextArgb else spec.bodyTextArgb
+                textPaint.color = if (!spec.transparentBg && isHeader) Color.WHITE else spec.bodyTextArgb
                 textPaint.isFakeBoldText = isHeader
                 val maxTextW = (cellW - 12f).coerceAtLeast(16f)
-                val baseSize = (rowH * 0.38f).coerceIn(14f, 40f)
-                textPaint.textSize = baseSize
+                textPaint.textSize = (rowH * 0.38f).coerceIn(12f, 44f)
                 while (textPaint.measureText(label) > maxTextW && textPaint.textSize > 10f) {
                     textPaint.textSize -= 1.5f
                 }

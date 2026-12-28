@@ -15,7 +15,7 @@ data class SignatureStroke(
 )
 
 /**
- * Renders finger/stylus strokes directly onto a 100% transparent ARGB_8888 PNG bitmap.
+ * Renders smooth Bezier finger/stylus strokes directly onto a 100% transparent ARGB_8888 PNG bitmap.
  */
 object SignatureRenderer {
 
@@ -23,6 +23,7 @@ object SignatureRenderer {
         strokes: List<SignatureStroke>,
         width: Int = 1200,
         height: Int = 520,
+        opacity: Float = 1f,
     ): Bitmap = withContext(Dispatchers.Default) {
         val out = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         out.eraseColor(Color.TRANSPARENT)
@@ -31,10 +32,13 @@ object SignatureRenderer {
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
+            isDither = true
         }
+        val op = opacity.coerceIn(0.15f, 1f)
         for (s in strokes) {
             if (s.points.isEmpty()) continue
-            paint.color = s.colorArgb
+            val a = (Color.alpha(s.colorArgb) * op).toInt().coerceIn(20, 255)
+            paint.color = Color.argb(a, Color.red(s.colorArgb), Color.green(s.colorArgb), Color.blue(s.colorArgb))
             paint.strokeWidth = s.widthPx * (width / 360f)
             if (s.points.size == 1) {
                 val (nx, ny) = s.points.first()
@@ -43,11 +47,19 @@ object SignatureRenderer {
                 paint.style = Paint.Style.STROKE
             } else {
                 val path = Path()
-                s.points.forEachIndexed { idx, (nx, ny) ->
-                    val x = nx * width
-                    val y = ny * height
-                    if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                var prevX = s.points[0].first * width
+                var prevY = s.points[0].second * height
+                path.moveTo(prevX, prevY)
+                for (i in 1 until s.points.size) {
+                    val cx = s.points[i].first * width
+                    val cy = s.points[i].second * height
+                    val midX = (prevX + cx) * 0.5f
+                    val midY = (prevY + cy) * 0.5f
+                    path.quadTo(prevX, prevY, midX, midY)
+                    prevX = cx
+                    prevY = cy
                 }
+                path.lineTo(prevX, prevY)
                 canvas.drawPath(path, paint)
             }
         }

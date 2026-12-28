@@ -23,14 +23,22 @@ object ShadowRemovalProcessor {
             source
         } else {
             val tmp = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
-            val s = if (source.config == Bitmap.Config.HARDWARE) source.copy(Bitmap.Config.ARGB_8888, false) else source
-            Canvas(tmp).drawBitmap(s, 0f, 0f, null)
+            val hwCopy = if (source.config == Bitmap.Config.HARDWARE) source.copy(Bitmap.Config.ARGB_8888, false) else source
+            try {
+                Canvas(tmp).drawBitmap(hwCopy, 0f, 0f, null)
+            } finally {
+                if (hwCopy !== source && !hwCopy.isRecycled) hwCopy.recycle()
+            }
             tmp
         }
         val w = safeSrc.width
         val h = safeSrc.height
         val s = strength.coerceIn(0f, 1f)
-        if (s <= 0.01f) return@withContext safeSrc.copy(Bitmap.Config.ARGB_8888, true)
+        if (s <= 0.01f) {
+            val copy = safeSrc.copy(Bitmap.Config.ARGB_8888, true)
+            if (safeSrc !== source && !safeSrc.isRecycled) safeSrc.recycle()
+            return@withContext copy
+        }
 
         // Downsample strongly to estimate the smooth illumination field (shadows), ignoring thin text
         val smallW = (w / 16).coerceIn(16, 96)
@@ -98,6 +106,7 @@ object ShadowRemovalProcessor {
                 (gg.roundToInt().coerceIn(0, 255) shl 8) or
                 bb.roundToInt().coerceIn(0, 255)
         }
+        if (safeSrc !== source && !safeSrc.isRecycled) safeSrc.recycle()
         Bitmap.createBitmap(outPix, w, h, Bitmap.Config.ARGB_8888)
     }
 }

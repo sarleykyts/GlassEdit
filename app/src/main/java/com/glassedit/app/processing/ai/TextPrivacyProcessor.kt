@@ -18,6 +18,7 @@ data class BrushStroke(
 /**
  * Robust zero-model privacy & text tools (strictly uses ARGB_8888 getPixels/setPixels
  * so row-stride differences across Android devices never corrupt brush masks).
+ * Supports comma-separated multi-keyword auto-detection and seamless gradient-aware erasing.
  */
 object TextPrivacyProcessor {
 
@@ -35,6 +36,22 @@ object TextPrivacyProcessor {
         }
     }
 
+    /**
+     * Splits a comma/semicolon-separated keyword input (e.g. "phone, email, secret")
+     * into trimmed non-empty search terms.
+     */
+    fun parseKeywords(raw: String): List<String> {
+        return raw.split(',', ';')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinctBy { it.lowercase() }
+    }
+
+    /**
+     * Seamless transparent/invisible region erase using gradient-aware bilinear edge interpolation:
+     * samples Top, Bottom, Left, and Right edge medians independently, then blends smoothly across
+     * the rectangle so shadows, gradients, and tinted paper show zero visible patch edges.
+     */
     suspend fun eraseRegions(
         source: Bitmap,
         regions: List<Rect>,
@@ -51,14 +68,51 @@ object TextPrivacyProcessor {
             val top = (rawRect.top - paddingPx).coerceIn(0, h - 1)
             val right = (rawRect.right + paddingPx).coerceIn(left + 1, w)
             val bottom = (rawRect.bottom + paddingPx).coerceIn(top + 1, h)
-            val fill = sampleRingMedian(pixels, w, h, left, top, right, bottom)
+            val rw = (right - left).coerceAtLeast(1)
+            val rh = (bottom - top).coerceAtLeast(1)
+
+            val ty = (top - 3).coerceAtLeast(0)
+            val by = (bottom + 2).coerceAtMost(h - 1)
+            val lx = (left - 3).coerceAtLeast(0)
+            val rx = (right + 2).coerceAtMost(w - 1)
+
+            val topMed = sampleHorizontalEdgeMedian(pixels, w, ty, lx, rx)
+            val botMed = sampleHorizontalEdgeMedian(pixels, w, by, lx, rx)
+            val leftMed = sampleVerticalEdgeMedian(pixels, w, lx, ty, by)
+            val rightMed = sampleVerticalEdgeMedian(pixels, w, rx, ty, by)
+
             for (y in top until bottom) {
+                val vy = (y - top).toFloat() / rh
                 val row = y * w
                 for (x in left until right) {
-                    pixels[row + x] = fill
+                    val vx = (x - left).toFloat() / rw
+                    // Blend local edge pixels when available, weighted smoothly by distance
+                    val topPx = pixels[ty * w + x.coerceIn(0, w - 1)]
+                    val botPx = pixels[by * w + x.coerceIn(0, w - 1)]
+                    val lPx = pixels[y.coerceIn(0, h - 1) * w + lx]
+                    val rPx = pixels[y.coerceIn(0, h - 1) * w + rx]
+
+                    val hR = (Color.red(topPx) * 0.55f + Color.red(topMed) * 0.45f) * (1f - vy) +
+                        (Color.red(botPx) * 0.55f + Color.red(botMed) * 0.45f) * vy
+                    val hG = (Color.green(topPx) * 0.55f + Color.green(topMed) * 0.45f) * (1f - vy) +
+                        (Color.green(botPx) * 0.55f + Color.green(botMed) * 0.45f) * vy
+                    val hB = (Color.blue(topPx) * 0.55f + Color.blue(topMed) * 0.45f) * (1f - vy) +
+                        (Color.blue(botPx) * 0.55f + Color.blue(botMed) * 0.45f) * vy
+
+                    val vR = (Color.red(lPx) * 0.55f + Color.red(leftMed) * 0.45f) * (1f - vx) +
+                        (Color.red(rPx) * 0.55f + Color.red(rightMed) * 0.45f) * vx
+                    val vG = (Color.green(lPx) * 0.55f + Color.green(leftMed) * 0.45f) * (1f - vx) +
+                        (Color.green(rPx) * 0.55f + Color.green(rightMed) * 0.45f) * vx
+                    val vB = (Color.blue(lPx) * 0.55f + Color.blue(leftMed) * 0.45f) * (1f - vx) +
+                        (Color.blue(rPx) * 0.55f + Color.blue(rightMed) * 0.45f) * vx
+
+                    val outR = (hR * 0.5f + vR * 0.5f).roundToInt().coerceIn(0, 255)
+                    val outG = (hG * 0.5f + vG * 0.5f).roundToInt().coerceIn(0, 255)
+                    val outB = (hB * 0.5f + vB * 0.5f).roundToInt().coerceIn(0, 255)
+                    pixels[row + x] = (0xFF shl 24) or (outR shl 16) or (outG shl 8) or outB
                 }
             }
-            smoothRectInPlace(pixels, w, h, left, top, right, bottom, passes = 5)
+            smoothRectInPlace(pixels, w, h, left, top, right, bottom, passes = 4)
         }
         out.setPixels(pixels, 0, w, 0, 0, w, h)
         out
@@ -106,9 +160,9 @@ object TextPrivacyProcessor {
             }
         }
 
-        // Smooth masked pixels with 3 diffusion passes (single reused scratch buffer)
+        // Smooth masked pixels with 4 diffusion passes (single reused scratch buffer)
         val scratch = IntArray(pixels.size)
-        repeat(3) {
+        repeat(4) {
             System.arraycopy(pixels, 0, scratch, 0, pixels.size)
             val copy = scratch
             for (y in 1 until h - 1) {
@@ -190,10 +244,16 @@ object TextPrivacyProcessor {
                 paint.style = Paint.Style.STROKE
             } else {
                 val path = Path()
-                stroke.normalizedPoints.forEachIndexed { idx, (nx, ny) ->
-                    val px = nx * out.width; val py = ny * out.height
-                    if (idx == 0) path.moveTo(px, py) else path.lineTo(px, py)
+                val pts = stroke.normalizedPoints
+                path.moveTo(pts[0].first * out.width, pts[0].second * out.height)
+                for (i in 1 until pts.size) {
+                    val px = pts[i - 1].first * out.width
+                    val py = pts[i - 1].second * out.height
+                    val cx = pts[i].first * out.width
+                    val cy = pts[i].second * out.height
+                    path.quadTo(px, py, (px + cx) * 0.5f, (py + cy) * 0.5f)
                 }
+                path.lineTo(pts.last().first * out.width, pts.last().second * out.height)
                 canvas.drawPath(path, paint)
             }
         }
@@ -237,36 +297,22 @@ object TextPrivacyProcessor {
             color = highlightColor
             style = Paint.Style.FILL
         }
-        val query = keywordFilter.trim()
-        for (block in blocks) {
-            if (query.isNotEmpty()) {
-                // Match at exact word/element level so ONLY the keyword is highlighted!
-                val matchingElements = block.elements.filter { el ->
-                    el.boundingBox != null && el.text.contains(query, ignoreCase = true)
-                }
-                if (matchingElements.isNotEmpty()) {
-                    for (el in matchingElements) {
-                        val rect = el.boundingBox ?: continue
-                        canvas.drawRoundRect(
-                            (rect.left - 3).toFloat(),
-                            (rect.top - 2).toFloat(),
-                            (rect.right + 3).toFloat(),
-                            (rect.bottom + 2).toFloat(),
-                            6f,
-                            6f,
-                            paint,
-                        )
-                    }
-                } else if (block.text.contains(query, ignoreCase = true)) {
-                    // Fallback if word elements unavailable: interpolate horizontally inside block
-                    val rect = block.boundingBox ?: continue
-                    val idx = block.text.indexOf(query, ignoreCase = true)
-                    val len = block.text.length.coerceAtLeast(1)
-                    val l = rect.left + (rect.width() * idx.toFloat() / len)
-                    val r = rect.left + (rect.width() * (idx + query.length).toFloat() / len)
-                    canvas.drawRoundRect(l - 2f, rect.top.toFloat() - 2f, r + 2f, rect.bottom.toFloat() + 2f, 6f, 6f, paint)
-                }
-            } else {
+        val keywords = parseKeywords(keywordFilter)
+        if (keywords.isNotEmpty()) {
+            val rects = findKeywordRects(blocks, keywordFilter)
+            for (rect in rects) {
+                canvas.drawRoundRect(
+                    (rect.left - 3).toFloat(),
+                    (rect.top - 2).toFloat(),
+                    (rect.right + 3).toFloat(),
+                    (rect.bottom + 2).toFloat(),
+                    6f,
+                    6f,
+                    paint,
+                )
+            }
+        } else {
+            for (block in blocks) {
                 val rect = block.boundingBox ?: continue
                 canvas.drawRoundRect(
                     (rect.left - paddingPx).toFloat(),
@@ -304,10 +350,16 @@ object TextPrivacyProcessor {
                 paint.style = Paint.Style.STROKE
             } else {
                 val path = Path()
-                stroke.normalizedPoints.forEachIndexed { idx, (nx, ny) ->
-                    val px = nx * w; val py = ny * h
-                    if (idx == 0) path.moveTo(px, py) else path.lineTo(px, py)
+                val pts = stroke.normalizedPoints
+                path.moveTo(pts[0].first * w, pts[0].second * h)
+                for (i in 1 until pts.size) {
+                    val px = pts[i - 1].first * w
+                    val py = pts[i - 1].second * h
+                    val cx = pts[i].first * w
+                    val cy = pts[i].second * h
+                    path.quadTo(px, py, (px + cx) * 0.5f, (py + cy) * 0.5f)
                 }
+                path.lineTo(pts.last().first * w, pts.last().second * h)
                 canvas.drawPath(path, paint)
             }
         }
@@ -315,6 +367,33 @@ object TextPrivacyProcessor {
         maskBmp.getPixels(out, 0, w, 0, 0, w, h)
         maskBmp.recycle()
         return out
+    }
+
+    private fun sampleHorizontalEdgeMedian(pixels: IntArray, w: Int, y: Int, lx: Int, rx: Int): Int {
+        val rs = ArrayList<Int>(); val gs = ArrayList<Int>(); val bs = ArrayList<Int>()
+        val row = y * w
+        val step = maxOf(1, (rx - lx) / 24)
+        for (x in lx..rx step step) {
+            val p = pixels[row + x]
+            rs.add(Color.red(p)); gs.add(Color.green(p)); bs.add(Color.blue(p))
+        }
+        if (rs.isEmpty()) return Color.WHITE
+        rs.sort(); gs.sort(); bs.sort()
+        val m = rs.size / 2
+        return Color.argb(255, rs[m], gs[m], bs[m])
+    }
+
+    private fun sampleVerticalEdgeMedian(pixels: IntArray, w: Int, x: Int, ty: Int, by: Int): Int {
+        val rs = ArrayList<Int>(); val gs = ArrayList<Int>(); val bs = ArrayList<Int>()
+        val step = maxOf(1, (by - ty) / 16)
+        for (y in ty..by step step) {
+            val p = pixels[y * w + x]
+            rs.add(Color.red(p)); gs.add(Color.green(p)); bs.add(Color.blue(p))
+        }
+        if (rs.isEmpty()) return Color.WHITE
+        rs.sort(); gs.sort(); bs.sort()
+        val m = rs.size / 2
+        return Color.argb(255, rs[m], gs[m], bs[m])
     }
 
     private fun sampleUnmaskedRing(pixels: IntArray, maskInt: IntArray, w: Int, h: Int, left: Int, top: Int, right: Int, bottom: Int): Int {
@@ -388,10 +467,6 @@ object TextPrivacyProcessor {
         return Bitmap.createBitmap(pix, w, h, Bitmap.Config.ARGB_8888)
     }
 
-    /**
-     * Text Editor helper: optionally erases an existing OCR rect using smooth ring-average inpaint,
-     * then draws replacement or newly added text at the target rect / normalized position.
-     */
     suspend fun replaceOrAddText(
         source: Bitmap,
         eraseRect: Rect?,
@@ -428,7 +503,7 @@ object TextPrivacyProcessor {
     }
 
     /**
-     * Erase exact keyword matches at word/element level (with horizontal fallback if elements unavailable).
+     * Erase exact matches for one or more comma-separated keywords at word/element level.
      */
     suspend fun eraseByKeyword(
         source: Bitmap,
@@ -436,15 +511,13 @@ object TextPrivacyProcessor {
         keyword: String,
         paddingPx: Int = 5,
     ): Bitmap = withContext(Dispatchers.Default) {
-        val query = keyword.trim()
-        if (query.isEmpty()) return@withContext ensureSoftwareArgb(source)
-        val rects = findKeywordRects(blocks, query)
+        val rects = findKeywordRects(blocks, keyword)
         if (rects.isEmpty()) return@withContext ensureSoftwareArgb(source)
         eraseRegions(source, rects, paddingPx = paddingPx)
     }
 
     /**
-     * Find & replace exact keyword matches with newText in place.
+     * Find & replace exact matches for one or more comma-separated keywords with newText.
      */
     suspend fun replaceByKeyword(
         source: Bitmap,
@@ -454,9 +527,7 @@ object TextPrivacyProcessor {
         textColor: Int = Color.BLACK,
         textSizePx: Float = 0f,
     ): Bitmap = withContext(Dispatchers.Default) {
-        val query = keyword.trim()
-        if (query.isEmpty()) return@withContext ensureSoftwareArgb(source)
-        val rects = findKeywordRects(blocks, query)
+        val rects = findKeywordRects(blocks, keyword)
         if (rects.isEmpty()) return@withContext ensureSoftwareArgb(source)
         val out = eraseRegions(source, rects, paddingPx = 5)
         if (replacement.isBlank()) return@withContext out
@@ -473,30 +544,37 @@ object TextPrivacyProcessor {
         out
     }
 
-    private fun findKeywordRects(blocks: List<OcrBlockResult>, query: String): List<Rect> {
+    /**
+     * Public helper so tools can detect comma-separated keywords and report match counts cleanly.
+     */
+    fun findKeywordRects(blocks: List<OcrBlockResult>, rawQuery: String): List<Rect> {
+        val queries = parseKeywords(rawQuery)
+        if (queries.isEmpty()) return emptyList()
         val rects = mutableListOf<Rect>()
-        for (block in blocks) {
-            val matchingElements = block.elements.filter { el ->
-                el.boundingBox != null && el.text.contains(query, ignoreCase = true)
-            }
-            if (matchingElements.isNotEmpty()) {
-                for (el in matchingElements) {
-                    el.boundingBox?.let { rects.add(it) }
+        for (query in queries) {
+            for (block in blocks) {
+                val matchingElements = block.elements.filter { el ->
+                    el.boundingBox != null && el.text.contains(query, ignoreCase = true)
                 }
-            } else if (block.text.contains(query, ignoreCase = true)) {
-                val rect = block.boundingBox ?: continue
-                val idx = block.text.indexOf(query, ignoreCase = true)
-                val len = block.text.length.coerceAtLeast(1)
-                val l = (rect.left + rect.width() * idx.toFloat() / len).roundToInt()
-                val r = (rect.left + rect.width() * (idx + query.length).toFloat() / len).roundToInt()
-                rects.add(Rect(l, rect.top, maxOf(l + 4, r), rect.bottom))
+                if (matchingElements.isNotEmpty()) {
+                    for (el in matchingElements) {
+                        el.boundingBox?.let { rects.add(it) }
+                    }
+                } else if (block.text.contains(query, ignoreCase = true)) {
+                    val rect = block.boundingBox ?: continue
+                    val idx = block.text.indexOf(query, ignoreCase = true)
+                    val len = block.text.length.coerceAtLeast(1)
+                    val l = (rect.left + rect.width() * idx.toFloat() / len).roundToInt()
+                    val r = (rect.left + rect.width() * (idx + query.length).toFloat() / len).roundToInt()
+                    rects.add(Rect(l, rect.top, maxOf(l + 4, r), rect.bottom))
+                }
             }
         }
         return rects
     }
 
     /**
-     * Blur exact keyword matches at word/element level (with horizontal fallback if elements unavailable).
+     * Blur exact matches for one or more comma-separated keywords at word/element level.
      */
     suspend fun blurByKeyword(
         source: Bitmap,
@@ -505,17 +583,11 @@ object TextPrivacyProcessor {
         blurRadius: Int = 14,
         paddingPx: Int = 8,
     ): Bitmap = withContext(Dispatchers.Default) {
-        val query = keyword.trim()
-        if (query.isEmpty()) return@withContext ensureSoftwareArgb(source)
-        val rects = findKeywordRects(blocks, query)
+        val rects = findKeywordRects(blocks, keyword)
         if (rects.isEmpty()) return@withContext ensureSoftwareArgb(source)
         blurRegions(source, rects, blurRadius = blurRadius, paddingPx = paddingPx)
     }
 
-    /**
-     * Lightweight offline font style estimator for an OCR text region.
-     * Returns one of: "Sans", "Serif", "Mono", or "Bold".
-     */
     fun detectFontStyle(source: Bitmap, rect: Rect): String {
         return runCatching {
             val l = rect.left.coerceIn(0, source.width - 1)
@@ -555,35 +627,6 @@ object TextPrivacyProcessor {
         }.getOrDefault("Sans")
     }
 
-    /**
-     * Trimmed-median ring sampling resists neighboring ink strokes bleeding into the erase fill color.
-     */
-    private fun sampleRingMedian(pixels: IntArray, w: Int, h: Int, left: Int, top: Int, right: Int, bottom: Int): Int {
-        val rs = ArrayList<Int>()
-        val gs = ArrayList<Int>()
-        val bs = ArrayList<Int>()
-        val ty = (top - 3).coerceAtLeast(0)
-        val by = (bottom + 2).coerceAtMost(h - 1)
-        val lx = (left - 3).coerceAtLeast(0)
-        val rx = (right + 2).coerceAtMost(w - 1)
-        for (x in lx..rx step maxOf(1, (rx - lx) / 24)) {
-            val pt = pixels[ty * w + x]; rs.add(Color.red(pt)); gs.add(Color.green(pt)); bs.add(Color.blue(pt))
-            val pb = pixels[by * w + x]; rs.add(Color.red(pb)); gs.add(Color.green(pb)); bs.add(Color.blue(pb))
-        }
-        for (y in ty..by step maxOf(1, (by - ty) / 16)) {
-            val pl = pixels[y * w + lx]; rs.add(Color.red(pl)); gs.add(Color.green(pl)); bs.add(Color.blue(pl))
-            val pr = pixels[y * w + rx]; rs.add(Color.red(pr)); gs.add(Color.green(pr)); bs.add(Color.blue(pr))
-        }
-        if (rs.isEmpty()) return Color.WHITE
-        rs.sort(); gs.sort(); bs.sort()
-        val m = rs.size / 2
-        return Color.argb(255, rs[m], gs[m], bs[m])
-    }
-
-    /**
-     * Formatted text renderer used by Text Editor with font style, alignment, margins,
-     * line spacing, and optional page layout framing.
-     */
     suspend fun replaceOrAddFormattedText(
         source: Bitmap,
         eraseRect: Rect?,
@@ -651,7 +694,9 @@ object TextPrivacyProcessor {
         }
         val lineH = paint.textSize * lineSpacing.coerceIn(0.9f, 2.5f)
         val x = (safeMargin + (out.width - safeMargin * 2f) * posXNorm.coerceIn(0f, 1f)).coerceIn(8f, out.width - 8f)
-        val startY = (out.height * posYNorm).coerceIn(paint.textSize, out.height - 8f)
+        val safeMaxY = (out.height - 8f).coerceAtLeast(1f)
+        val safeMinY = minOf(paint.textSize, safeMaxY)
+        val startY = (out.height * posYNorm).coerceIn(safeMinY, safeMaxY)
         wrappedLines.forEachIndexed { idx, line ->
             canvas.drawText(line, x, startY + idx * lineH, paint)
         }

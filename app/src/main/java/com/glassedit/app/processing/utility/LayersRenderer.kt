@@ -98,7 +98,9 @@ object LayersRenderer {
     }
 
     /**
-     * Converts a scanned paper stamp image into a transparent PNG stamp by removing bright paper background.
+     * Converts a scanned paper stamp image into a genuinely transparent PNG stamp.
+     * Samples the border paper brightness/tint adaptively and suppresses bright paper halos
+     * on anti-aliased ink edges so pasted stamps blend naturally instead of looking copy-pasted.
      */
     suspend fun extractTransparentStamp(
         source: Bitmap,
@@ -109,8 +111,27 @@ object LayersRenderer {
         val h = safe.height
         val pix = IntArray(w * h)
         safe.getPixels(pix, 0, w, 0, 0, w, h)
-        val thresh = whiteThreshold.coerceIn(120, 250).toFloat()
-        val feather = 28f
+
+        // Estimate background paper color from outer border pixels (top/bottom/left/right)
+        var br = 0L; var bg = 0L; var bb = 0L; var bc = 0L
+        val stepX = maxOf(1, w / 32)
+        val stepY = maxOf(1, h / 32)
+        for (x in 0 until w step stepX) {
+            val pt = pix[x]; br += (pt shr 16) and 0xFF; bg += (pt shr 8) and 0xFF; bb += pt and 0xFF; bc++
+            val pb = pix[(h - 1) * w + x]; br += (pb shr 16) and 0xFF; bg += (pb shr 8) and 0xFF; bb += pb and 0xFF; bc++
+        }
+        for (y in 0 until h step stepY) {
+            val pl = pix[y * w]; br += (pl shr 16) and 0xFF; bg += (pl shr 8) and 0xFF; bb += pl and 0xFF; bc++
+            val pr = pix[y * w + (w - 1)]; br += (pr shr 16) and 0xFF; bg += (pr shr 8) and 0xFF; bb += pr and 0xFF; bc++
+        }
+        val paperR = if (bc > 0) (br / bc).toFloat() else 250f
+        val paperG = if (bc > 0) (bg / bc).toFloat() else 250f
+        val paperB = if (bc > 0) (bb / bc).toFloat() else 250f
+        val paperLum = (paperR * 0.30f + paperG * 0.59f + paperB * 0.11f).coerceIn(150f, 255f)
+
+        // Combine user slider with adaptive paper luminance so warm/gray scans clean up transparently
+        val adaptiveBase = minOf(whiteThreshold.toFloat(), paperLum - 18f).coerceIn(115f, 248f)
+        val feather = 26f
 
         for (i in pix.indices) {
             val p = pix[i]
@@ -121,21 +142,43 @@ object LayersRenderer {
             val minC = minOf(r, g, b)
             val sat = if (maxC > 0) (maxC - minC).toFloat() / maxC else 0f
             val lum = (r * 30 + g * 59 + b * 11) / 100f
-            // Preserve colored stamp ink even if moderately bright
-            val effectiveLum = lum - sat * 65f
+
+            // Color distance from sampled paper tone
+            val dr = r - paperR
+            val dg = g - paperG
+            val db = b - paperB
+            val paperDist = kotlin.math.sqrt(dr * dr + dg * dg + db * db)
+
+            // Preserve colored stamp ink even if moderately bright; remove neutral paper fully
+            val effectiveLum = lum - sat * 85f
+            val nearPaper = paperDist < 28f && sat < 0.14f
             val alpha = when {
-                effectiveLum >= thresh + feather -> 0
-                effectiveLum <= thresh - feather -> 255
-                else -> (((thresh + feather - effectiveLum) / (feather * 2f)) * 255f).roundToInt().coerceIn(0, 255)
+                nearPaper -> 0
+                effectiveLum >= adaptiveBase + feather -> 0
+                effectiveLum <= adaptiveBase - feather -> 255
+                else -> (((adaptiveBase + feather - effectiveLum) / (feather * 2f)) * 255f).roundToInt().coerceIn(0, 255)
             }
-            pix[i] = (alpha shl 24) or (r shl 16) or (g shl 8) or b
+
+            if (alpha == 0) {
+                pix[i] = 0
+            } else if (alpha < 235) {
+                // Halo suppression: un-mix white/paper fringe so edges look crisp and authentic
+                val af = alpha / 255f
+                val outR = (((r - paperR * (1f - af)) / af.coerceAtLeast(0.25f))).roundToInt().coerceIn(0, 255)
+                val outG = (((g - paperG * (1f - af)) / af.coerceAtLeast(0.25f))).roundToInt().coerceIn(0, 255)
+                val outB = (((b - paperB * (1f - af)) / af.coerceAtLeast(0.25f))).roundToInt().coerceIn(0, 255)
+                pix[i] = (alpha shl 24) or (outR shl 16) or (outG shl 8) or outB
+            } else {
+                pix[i] = (alpha shl 24) or (r shl 16) or (g shl 8) or b
+            }
         }
         Bitmap.createBitmap(pix, w, h, Bitmap.Config.ARGB_8888)
     }
 
     /**
-     * Automatically locates the ink-dense / colored stamp region inside a document image
-     * (never returning the whole blank page) and refines it into a transparent stamp.
+     * Automatically locates the ink-dense stamp region inside a document image.
+     * Pass 1 detects colored stamps (blue, red, purple, green ink).
+     * Pass 2 falls back to high-density dark/black/gray ink regions when no colored stamp is present.
      */
     suspend fun autoDetectAndExtractStamp(
         source: Bitmap,
@@ -151,8 +194,9 @@ object LayersRenderer {
         safe.getPixels(pix, 0, w, 0, 0, w, h)
 
         var minX = w; var minY = h; var maxX = 0; var maxY = 0
-        var coloredHits = 0
-        // Pass 1: look for strongly colored stamp ink (blue, red, purple, green ink stamps)
+        var hits = 0
+
+        // Pass 1: strongly colored stamp ink (blue, red, purple, green ink stamps)
         for (y in 0 until h step step) {
             val row = y * w
             for (x in 0 until w step step) {
@@ -164,8 +208,8 @@ object LayersRenderer {
                 val minC = minOf(r, g, b)
                 val sat = if (maxC > 0) (maxC - minC).toFloat() / maxC else 0f
                 val lum = (r * 30 + g * 59 + b * 11) / 100
-                if (sat > 0.28f && lum < 225) {
-                    coloredHits++
+                if (sat > 0.22f && lum < 230) {
+                    hits++
                     if (x < minX) minX = x
                     if (y < minY) minY = y
                     if (x > maxX) maxX = x
@@ -174,8 +218,34 @@ object LayersRenderer {
             }
         }
 
-        // If no colored ink stamp detected, bail instead of returning the whole page
-        if (coloredHits < (gw * gh * 0.004f).toInt().coerceAtLeast(12) || maxX <= minX || maxY <= minY) {
+        // Pass 2: black/dark-gray ink stamp fallback (use inner 6%-94% region to avoid page scan borders)
+        val minRequiredHits = (gw * gh * 0.004f).toInt().coerceAtLeast(12)
+        if (hits < minRequiredHits || maxX <= minX || maxY <= minY) {
+            minX = w; minY = h; maxX = 0; maxY = 0; hits = 0
+            val bx0 = (w * 0.04f).toInt()
+            val by0 = (h * 0.04f).toInt()
+            val bx1 = (w * 0.96f).toInt()
+            val by1 = (h * 0.96f).toInt()
+            for (y in by0 until by1 step step) {
+                val row = y * w
+                for (x in bx0 until bx1 step step) {
+                    val p = pix[row + x]
+                    val r = (p shr 16) and 0xFF
+                    val g = (p shr 8) and 0xFF
+                    val b = p and 0xFF
+                    val lum = (r * 30 + g * 59 + b * 11) / 100
+                    if (lum < 145) {
+                        hits++
+                        if (x < minX) minX = x
+                        if (y < minY) minY = y
+                        if (x > maxX) maxX = x
+                        if (y > maxY) maxY = y
+                    }
+                }
+            }
+        }
+
+        if (hits < minRequiredHits || maxX <= minX || maxY <= minY) {
             return@withContext null
         }
 
@@ -209,7 +279,7 @@ object LayersRenderer {
     /**
      * Extracts a stamp from the user's freehand lasso outline, recognizes its shape
      * (CIRCLE, SQUARE, or RECTANGLE) from circularity & aspect ratio, crops to that exact
-     * shape, and removes the paper background.
+     * shape, and removes the paper background cleanly.
      */
     suspend fun extractStampFromLasso(
         source: Bitmap,
@@ -233,7 +303,6 @@ object LayersRenderer {
             perimeter += hypot((nx - px) * w, (ny - py) * h)
         }
 
-        // Shoelace polygon area
         var area2 = 0f
         for (i in pointsNorm.indices) {
             val (x1, y1) = pointsNorm[i]

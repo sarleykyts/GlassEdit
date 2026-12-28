@@ -48,6 +48,7 @@ object TransformProcessor {
         val top = (targetHeight - drawnH) * 0.5f + panYNorm * targetHeight
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         canvas.drawBitmap(src, Rect(0, 0, src.width, src.height), RectF(left, top, left + drawnW, top + drawnH), paint)
+        if (src !== bitmap && !src.isRecycled) src.recycle()
         output
     }
 
@@ -94,7 +95,9 @@ object TransformProcessor {
         val left = ((bitmap.width - cropW) * centerXNorm).roundToInt().coerceIn(0, bitmap.width - cropW)
         val top = ((bitmap.height - cropH) * centerYNorm).roundToInt().coerceIn(0, bitmap.height - cropH)
         val cropped = Bitmap.createBitmap(bitmap, left, top, cropW, cropH)
-        Bitmap.createScaledBitmap(cropped, targetWidth, targetHeight, true)
+        val scaled = Bitmap.createScaledBitmap(cropped, targetWidth, targetHeight, true)
+        if (cropped !== scaled && cropped !== bitmap && !cropped.isRecycled) cropped.recycle()
+        scaled
     }
 
     /**
@@ -147,10 +150,12 @@ object TransformProcessor {
         rightNorm: Float,
         bottomNorm: Float,
     ): Bitmap = withContext(Dispatchers.Default) {
-        val l = (leftNorm.coerceIn(0f, 0.98f) * bitmap.width).roundToInt()
-        val t = (topNorm.coerceIn(0f, 0.98f) * bitmap.height).roundToInt()
-        val r = (rightNorm.coerceIn(leftNorm + 0.02f, 1f) * bitmap.width).roundToInt().coerceIn(l + 1, bitmap.width)
-        val b = (bottomNorm.coerceIn(topNorm + 0.02f, 1f) * bitmap.height).roundToInt().coerceIn(t + 1, bitmap.height)
+        val safeL = leftNorm.coerceIn(0f, 0.98f)
+        val safeT = topNorm.coerceIn(0f, 0.98f)
+        val l = (safeL * bitmap.width).roundToInt().coerceIn(0, (bitmap.width - 1).coerceAtLeast(0))
+        val t = (safeT * bitmap.height).roundToInt().coerceIn(0, (bitmap.height - 1).coerceAtLeast(0))
+        val r = (rightNorm.coerceIn(safeL + 0.02f, 1f) * bitmap.width).roundToInt().coerceIn((l + 1).coerceAtMost(bitmap.width), bitmap.width)
+        val b = (bottomNorm.coerceIn(safeT + 0.02f, 1f) * bitmap.height).roundToInt().coerceIn((t + 1).coerceAtMost(bitmap.height), bitmap.height)
         Bitmap.createBitmap(bitmap, l, t, r - l, b - t)
     }
 

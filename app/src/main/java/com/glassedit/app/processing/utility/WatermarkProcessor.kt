@@ -32,8 +32,12 @@ object WatermarkProcessor {
             source.copy(Bitmap.Config.ARGB_8888, true)
         } else {
             val tmp = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
-            val safe = if (source.config == Bitmap.Config.HARDWARE) source.copy(Bitmap.Config.ARGB_8888, false) else source
-            Canvas(tmp).drawBitmap(safe, 0f, 0f, null)
+            val hwCopy = if (source.config == Bitmap.Config.HARDWARE) source.copy(Bitmap.Config.ARGB_8888, false) else source
+            try {
+                Canvas(tmp).drawBitmap(hwCopy, 0f, 0f, null)
+            } finally {
+                if (hwCopy !== source && !hwCopy.isRecycled) hwCopy.recycle()
+            }
             tmp
         }
         if (text.isBlank()) return@withContext out

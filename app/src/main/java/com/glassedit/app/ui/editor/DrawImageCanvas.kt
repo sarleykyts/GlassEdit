@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -24,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -37,17 +39,21 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.glassedit.app.processing.utility.FreehandDrawStroke
-import com.glassedit.app.ui.glass.GlassChip
+import com.glassedit.app.processing.utility.TextStickerSpec
 import com.glassedit.app.ui.ScrollablePillRow
+import com.glassedit.app.ui.glass.GlassChip
 import com.glassedit.util.GeometryMath
 
 /**
- * Freehand drawing canvas on top of an image with Draw vs. Zoom/Pan mode toggle
- * and a live FiveWayZoomPanel. Keeps pointerInput keys free of zoom/pan state.
+ * Freehand drawing canvas on top of an image with smooth quadratic Bézier curves,
+ * Draw vs. Zoom/Pan mode toggle, optional Text Sticker drag/pinch/rotate overlay,
+ * and a live FiveWayZoomPanel.
  */
 @Composable
 fun DrawImageCanvas(
@@ -58,6 +64,9 @@ fun DrawImageCanvas(
     activeAlpha: Float,
     modifier: Modifier = Modifier,
     height: Dp = 260.dp,
+    textSticker: TextStickerSpec? = null,
+    textStickerMode: Boolean = false,
+    onTextStickerChange: ((TextStickerSpec) -> Unit)? = null,
 ) {
     var drawMode by remember { mutableStateOf(true) }
     var zoom by remember { mutableFloatStateOf(1f) }
@@ -65,6 +74,7 @@ fun DrawImageCanvas(
     var panYNorm by remember { mutableFloatStateOf(0f) }
     var boxSize by remember { mutableStateOf(IntSize.Zero) }
     val activeStrokePoints = remember { mutableStateListOf<Pair<Float, Float>>() }
+    val density = LocalDensity.current
 
     val latestZoom by rememberUpdatedState(zoom)
     val latestPanX by rememberUpdatedState(panXNorm)
@@ -73,14 +83,20 @@ fun DrawImageCanvas(
     val latestWidth by rememberUpdatedState(activeWidthNorm)
     val latestAlpha by rememberUpdatedState(activeAlpha)
     val latestBoxSize by rememberUpdatedState(boxSize)
+    val latestSticker by rememberUpdatedState(textSticker)
+    val latestStickerCb by rememberUpdatedState(onTextStickerChange)
+
+    val effectiveStickerMode = textStickerMode && textSticker != null && textSticker.text.isNotBlank()
 
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        ScrollablePillRow {
-            GlassChip("Draw Mode", drawMode, { drawMode = true })
-            GlassChip("Zoom & Pan", !drawMode, { drawMode = false })
+        if (!effectiveStickerMode) {
+            ScrollablePillRow {
+                GlassChip("Draw Mode", drawMode, { drawMode = true })
+                GlassChip("Zoom & Pan", !drawMode, { drawMode = false })
+            }
         }
 
         Box(
@@ -90,8 +106,29 @@ fun DrawImageCanvas(
                 .clip(RoundedCornerShape(18.dp))
                 .background(Color(0xFF101318))
                 .onSizeChanged { boxSize = it }
-                .pointerInput(drawMode, bitmap.width, bitmap.height) {
-                    if (!drawMode) {
+                .pointerInput(effectiveStickerMode, drawMode, bitmap.width, bitmap.height) {
+                    if (effectiveStickerMode) {
+                        detectTransformGestures { _, pan, zoomChange, rotChange ->
+                            val cur = latestSticker ?: return@detectTransformGestures
+                            val cb = latestStickerCb ?: return@detectTransformGestures
+                            val fit = GeometryMath.computeFitTransform(
+                                bitmap.width.toFloat(),
+                                bitmap.height.toFloat(),
+                                latestBoxSize.width.toFloat(),
+                                latestBoxSize.height.toFloat(),
+                            )
+                            val dw = fit.drawnWidth.coerceAtLeast(1f)
+                            val dh = fit.drawnHeight.coerceAtLeast(1f)
+                            cb(
+                                cur.copy(
+                                    posXNorm = (cur.posXNorm + pan.x / (dw * latestZoom.coerceAtLeast(1f))).coerceIn(0.05f, 0.95f),
+                                    posYNorm = (cur.posYNorm + pan.y / (dh * latestZoom.coerceAtLeast(1f))).coerceIn(0.05f, 0.95f),
+                                    scale = (cur.scale * zoomChange).coerceIn(0.35f, 4.5f),
+                                    rotationDegrees = (cur.rotationDegrees + rotChange),
+                                )
+                            )
+                        }
+                    } else if (!drawMode) {
                         detectTransformGestures { _, pan, zoomChange, _ ->
                             val nextZoom = (latestZoom * zoomChange).coerceIn(1f, 4f)
                             val maxPan = ((nextZoom - 1f) * 0.5f).coerceAtLeast(0f)
@@ -131,7 +168,7 @@ fun DrawImageCanvas(
                                 val change = event.changes.firstOrNull() ?: break
                                 toNorm(change.position)?.let { pt ->
                                     val last = activeStrokePoints.lastOrNull()
-                                    if (last == null || (pt.first - last.first) * (pt.first - last.first) + (pt.second - last.second) * (pt.second - last.second) > 0.000015f) {
+                                    if (last == null || (pt.first - last.first) * (pt.first - last.first) + (pt.second - last.second) * (pt.second - last.second) > 0.000010f) {
                                         activeStrokePoints.add(pt)
                                     }
                                 }
@@ -163,8 +200,9 @@ fun DrawImageCanvas(
                         translationY = panYNorm * size.height
                     },
             ) {
+                val drawImgBmp = remember(bitmap) { bitmap.asImageBitmap() }
                 Image(
-                    bitmap = bitmap.asImageBitmap(),
+                    bitmap = drawImgBmp,
                     contentDescription = "Draw canvas",
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize(),
@@ -179,12 +217,6 @@ fun DrawImageCanvas(
                     val minDim = minOf(fit.drawnWidth, fit.drawnHeight)
                     fun drawPts(pts: List<Pair<Float, Float>>, colorArgb: Int, widthNorm: Float, alpha: Float) {
                         if (pts.isEmpty()) return
-                        val path = Path()
-                        pts.forEachIndexed { i, (nx, ny) ->
-                            val x = fit.offsetX + nx * fit.drawnWidth
-                            val y = fit.offsetY + ny * fit.drawnHeight
-                            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                        }
                         if (pts.size == 1) {
                             val x = fit.offsetX + pts[0].first * fit.drawnWidth
                             val y = fit.offsetY + pts[0].second * fit.drawnHeight
@@ -194,6 +226,28 @@ fun DrawImageCanvas(
                                 center = Offset(x, y),
                             )
                         } else {
+                            val path = Path()
+                            val x0 = fit.offsetX + pts[0].first * fit.drawnWidth
+                            val y0 = fit.offsetY + pts[0].second * fit.drawnHeight
+                            path.moveTo(x0, y0)
+                            if (pts.size == 2) {
+                                val x1 = fit.offsetX + pts[1].first * fit.drawnWidth
+                                val y1 = fit.offsetY + pts[1].second * fit.drawnHeight
+                                path.lineTo(x1, y1)
+                            } else {
+                                for (i in 1 until pts.size) {
+                                    val px = fit.offsetX + pts[i - 1].first * fit.drawnWidth
+                                    val py = fit.offsetY + pts[i - 1].second * fit.drawnHeight
+                                    val cx = fit.offsetX + pts[i].first * fit.drawnWidth
+                                    val cy = fit.offsetY + pts[i].second * fit.drawnHeight
+                                    path.quadraticTo(px, py, (px + cx) * 0.5f, (py + cy) * 0.5f)
+                                }
+                                val last = pts.last()
+                                path.lineTo(
+                                    fit.offsetX + last.first * fit.drawnWidth,
+                                    fit.offsetY + last.second * fit.drawnHeight,
+                                )
+                            }
                             drawPath(
                                 path = path,
                                 color = Color(colorArgb).copy(alpha = alpha),
@@ -211,6 +265,39 @@ fun DrawImageCanvas(
                     }
                     if (activeStrokePoints.isNotEmpty()) {
                         drawPts(activeStrokePoints, activeColorArgb, activeWidthNorm, activeAlpha)
+                    }
+                }
+
+                if (textSticker != null && textSticker.text.isNotBlank() && boxSize.width > 0 && boxSize.height > 0) {
+                    val fit = GeometryMath.computeFitTransform(
+                        bitmap.width.toFloat(),
+                        bitmap.height.toFloat(),
+                        boxSize.width.toFloat(),
+                        boxSize.height.toFloat(),
+                    )
+                    val cx = fit.offsetX + textSticker.posXNorm * fit.drawnWidth
+                    val cy = fit.offsetY + textSticker.posYNorm * fit.drawnHeight
+                    val minDim = minOf(fit.drawnWidth, fit.drawnHeight)
+                    val fontSp = with(density) { (textSticker.sizeNorm * minDim).coerceAtLeast(14f).toSp() }
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .graphicsLayer {
+                                translationX = cx - boxSize.width * 0.5f
+                                translationY = cy - boxSize.height * 0.5f
+                                scaleX = textSticker.scale
+                                scaleY = textSticker.scale
+                                rotationZ = textSticker.rotationDegrees
+                            }
+                            .fillMaxSize(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = textSticker.text,
+                            color = Color(textSticker.colorArgb),
+                            fontSize = fontSp,
+                            fontWeight = FontWeight.Bold,
+                        )
                     }
                 }
             }

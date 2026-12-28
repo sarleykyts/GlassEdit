@@ -27,13 +27,15 @@ import androidx.compose.ui.unit.dp
 import com.glassedit.app.processing.utility.SignatureStroke
 
 /**
- * Transparent-background finger/stylus signature pad with live checkerboard preview.
+ * Transparent-background finger/stylus signature pad with smooth quadratic Bezier curves
+ * and live opacity preview (new/bold vs. aged/faded look).
  */
 @Composable
 fun SignatureCanvas(
     strokes: MutableList<SignatureStroke>,
     inkColorArgb: Int,
     strokeWidthPx: Float,
+    opacity: Float = 1f,
     modifier: Modifier = Modifier,
 ) {
     val activePoints = remember { mutableStateListOf<Pair<Float, Float>>() }
@@ -58,7 +60,10 @@ fun SignatureCanvas(
                         change.consume()
                         val nx = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
                         val ny = (change.position.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
-                        activePoints.add(nx to ny)
+                        val last = activePoints.lastOrNull()
+                        if (last == null || (nx - last.first) * (nx - last.first) + (ny - last.second) * (ny - last.second) > 0.000008f) {
+                            activePoints.add(nx to ny)
+                        }
                     },
                     onDragEnd = {
                         if (activePoints.isNotEmpty()) {
@@ -71,7 +76,6 @@ fun SignatureCanvas(
             },
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            // Subtle checkerboard indicating transparent PNG export
             val cell = 24f
             val cols = (size.width / cell).toInt() + 1
             val rows = (size.height / cell).toInt() + 1
@@ -84,22 +88,30 @@ fun SignatureCanvas(
                 }
             }
 
-            // Signature baseline
             val baseY = size.height * 0.78f
             drawLine(Color(0xFFCCCCCC), Offset(size.width * 0.08f, baseY), Offset(size.width * 0.92f, baseY), 2f)
 
+            val op = opacity.coerceIn(0.15f, 1f)
             fun drawSigStroke(pts: List<Pair<Float, Float>>, colorArgb: Int, widthPx: Float) {
-                val c = Color(colorArgb)
+                val c = Color(colorArgb).copy(alpha = op)
                 if (pts.size == 1) {
                     val (nx, ny) = pts.first()
                     drawCircle(c, radius = widthPx * 0.5f, center = Offset(nx * size.width, ny * size.height))
                 } else {
                     val path = Path()
-                    pts.forEachIndexed { idx, (nx, ny) ->
-                        val sx = nx * size.width
-                        val sy = ny * size.height
-                        if (idx == 0) path.moveTo(sx, sy) else path.lineTo(sx, sy)
+                    var prevX = pts[0].first * size.width
+                    var prevY = pts[0].second * size.height
+                    path.moveTo(prevX, prevY)
+                    for (i in 1 until pts.size) {
+                        val cx = pts[i].first * size.width
+                        val cy = pts[i].second * size.height
+                        val midX = (prevX + cx) * 0.5f
+                        val midY = (prevY + cy) * 0.5f
+                        path.quadraticTo(prevX, prevY, midX, midY)
+                        prevX = cx
+                        prevY = cy
                     }
+                    path.lineTo(prevX, prevY)
                     drawPath(path, c, style = Stroke(width = widthPx, cap = StrokeCap.Round, join = StrokeJoin.Round))
                 }
             }

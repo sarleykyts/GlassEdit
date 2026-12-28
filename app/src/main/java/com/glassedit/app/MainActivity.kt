@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import com.glassedit.app.ui.GlassEditAppRoot
 import com.glassedit.app.ui.theme.GlassEditTheme
 import com.glassedit.domain.model.GlassThemeMode
@@ -21,9 +22,10 @@ private const val KEY_THEME_MODE = "theme_mode"
 
 /**
  * Cold-start optimized Activity:
- * - Loads the user's saved theme from SharedPreferences immediately so it NEVER reverts on restart.
- * - Syncs the native Activity window background to the active theme to prevent flashes.
- * - Glass Backdrop blur activates after the first layout pass inside LaunchedEffect.
+ * - Draws a branded theme-matched window background immediately (never a black delay screen).
+ * - Restores the user's saved theme from SharedPreferences using applicationContext.
+ * - Renders the lightweight Desk UI immediately on frame 1, then activates glass backdrop
+ *   blur after two rendered frames so startup feels instant and smooth.
  */
 class MainActivity : ComponentActivity() {
 
@@ -31,21 +33,27 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val savedName = prefs.getString(KEY_THEME_MODE, GlassThemeMode.GLACIER.name)
         val initialTheme = GlassThemeMode.entries.firstOrNull { it.name == savedName } ?: GlassThemeMode.GLACIER
-        window.setBackgroundDrawable(ColorDrawable(windowBgFor(initialTheme)))
+        val initialBg = windowBgFor(initialTheme)
+        window.setBackgroundDrawable(ColorDrawable(initialBg))
 
         setContent {
             var themeMode by remember { mutableStateOf(initialTheme) }
             var backdropReady by remember { mutableStateOf(false) }
 
+            // Wait two real frames so the home Desk renders instantaneously before enabling GPU blur
             LaunchedEffect(Unit) {
+                withFrameNanos { }
+                withFrameNanos { }
                 backdropReady = true
             }
 
             LaunchedEffect(themeMode) {
-                window.setBackgroundDrawable(ColorDrawable(windowBgFor(themeMode)))
+                if (themeMode != initialTheme) {
+                    window.setBackgroundDrawable(ColorDrawable(windowBgFor(themeMode)))
+                }
             }
 
             GlassEditTheme(themeMode = themeMode, backdropEnabled = backdropReady) {
@@ -53,6 +61,7 @@ class MainActivity : ComponentActivity() {
                     themeMode = themeMode,
                     onThemeChange = { next ->
                         themeMode = next
+                        window.setBackgroundDrawable(ColorDrawable(windowBgFor(next)))
                         prefs.edit().putString(KEY_THEME_MODE, next.name).apply()
                     },
                 )

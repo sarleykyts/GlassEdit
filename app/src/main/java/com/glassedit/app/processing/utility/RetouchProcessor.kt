@@ -52,24 +52,21 @@ object RetouchProcessor {
                     val cb = c and 0xFF
                     val isSkin = cr > 75 && cg > 35 && cb > 18 && cr > cg && cr > cb && (cr - cg) > 10
                     if (!isSkin) continue
-                    // Sample 8 perimeter points around the pixel to estimate surrounding clean skin
-                    val pList = intArrayOf(
-                        pix[(y - br) * w + x],
-                        pix[(y + br) * w + x],
-                        pix[row + (x - br)],
-                        pix[row + (x + br)],
-                        pix[(y - br) * w + (x - br)],
-                        pix[(y - br) * w + (x + br)],
-                        pix[(y + br) * w + (x - br)],
-                        pix[(y + br) * w + (x + br)],
-                    )
-                    var ar = 0; var ag = 0; var ab = 0
-                    for (sp in pList) {
-                        ar += (sp shr 16) and 0xFF
-                        ag += (sp shr 8) and 0xFF
-                        ab += sp and 0xFF
-                    }
-                    ar /= 8; ag /= 8; ab /= 8
+                    // Zero-allocation 8-neighbor perimeter sampling for fast slider dragging
+                    val p0 = pix[(y - br) * w + x]
+                    val p1 = pix[(y + br) * w + x]
+                    val p2 = pix[row + (x - br)]
+                    val p3 = pix[row + (x + br)]
+                    val p4 = pix[(y - br) * w + (x - br)]
+                    val p5 = pix[(y - br) * w + (x + br)]
+                    val p6 = pix[(y + br) * w + (x - br)]
+                    val p7 = pix[(y + br) * w + (x + br)]
+                    val ar = (((p0 shr 16) and 0xFF) + ((p1 shr 16) and 0xFF) + ((p2 shr 16) and 0xFF) + ((p3 shr 16) and 0xFF) +
+                        ((p4 shr 16) and 0xFF) + ((p5 shr 16) and 0xFF) + ((p6 shr 16) and 0xFF) + ((p7 shr 16) and 0xFF)) / 8
+                    val ag = (((p0 shr 8) and 0xFF) + ((p1 shr 8) and 0xFF) + ((p2 shr 8) and 0xFF) + ((p3 shr 8) and 0xFF) +
+                        ((p4 shr 8) and 0xFF) + ((p5 shr 8) and 0xFF) + ((p6 shr 8) and 0xFF) + ((p7 shr 8) and 0xFF)) / 8
+                    val ab = ((p0 and 0xFF) + (p1 and 0xFF) + (p2 and 0xFF) + (p3 and 0xFF) +
+                        (p4 and 0xFF) + (p5 and 0xFF) + (p6 and 0xFF) + (p7 and 0xFF)) / 8
                     val cLum = (cr * 30 + cg * 59 + cb * 11) / 100
                     val aLum = (ar * 30 + ag * 59 + ab * 11) / 100
                     // Only heal pixels noticeably darker or redder than surrounding clean skin
@@ -160,6 +157,7 @@ object RetouchProcessor {
 
             out[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
         }
+        if (safe !== source && !safe.isRecycled) safe.recycle()
         Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888)
     }
 
@@ -168,8 +166,12 @@ object RetouchProcessor {
             source
         } else {
             val tmp = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
-            val safe = if (source.config == Bitmap.Config.HARDWARE) source.copy(Bitmap.Config.ARGB_8888, false) else source
-            Canvas(tmp).drawBitmap(safe, 0f, 0f, null)
+            val hwCopy = if (source.config == Bitmap.Config.HARDWARE) source.copy(Bitmap.Config.ARGB_8888, false) else source
+            try {
+                Canvas(tmp).drawBitmap(hwCopy, 0f, 0f, null)
+            } finally {
+                if (hwCopy !== source && !hwCopy.isRecycled) hwCopy.recycle()
+            }
             tmp
         }
     }
