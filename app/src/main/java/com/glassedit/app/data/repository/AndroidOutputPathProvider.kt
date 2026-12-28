@@ -66,9 +66,17 @@ class AndroidOutputPathProvider(
     ): SaveResult = try {
         val docId = DocumentsContract.getTreeDocumentId(treeUri)
         val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
-        val existing = listSafNames(treeUri, docId)
+        val existingMap = listSafNameMap(treeUri, docId)
         val cleaned = sanitizeFileName(fileName)
-        val safeName = if (overwrite) cleaned else makeUnique(cleaned, existing)
+        val safeName = if (overwrite) cleaned else makeUnique(cleaned, existingMap.keys)
+        if (overwrite) {
+            existingMap[safeName]?.let { oldDocId ->
+                runCatching {
+                    val oldUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, oldDocId)
+                    DocumentsContract.deleteDocument(resolver, oldUri)
+                }
+            }
+        }
         val newUri = DocumentsContract.createDocument(resolver, parentDocUri, mimeType, safeName)
             ?: return SaveResult.Failure("Could not create document in selected folder")
 
@@ -89,22 +97,28 @@ class AndroidOutputPathProvider(
         SaveResult.Failure(e.message ?: "Custom folder write failed", e)
     }
 
-    private fun listSafNames(treeUri: Uri, parentDocId: String): Set<String> {
-        val names = mutableSetOf<String>()
+    private fun listSafNameMap(treeUri: Uri, parentDocId: String): Map<String, String> {
+        val map = mutableMapOf<String, String>()
         val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
         resolver.query(
             childrenUri,
-            arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME),
+            arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            ),
             null,
             null,
             null,
         )?.use { cursor ->
-            val idx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            val idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+            val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
             while (cursor.moveToNext()) {
-                if (idx >= 0) cursor.getString(idx)?.let(names::add)
+                val id = if (idIdx >= 0) cursor.getString(idIdx) else null
+                val name = if (nameIdx >= 0) cursor.getString(nameIdx) else null
+                if (!id.isNullOrBlank() && !name.isNullOrBlank()) map[name] = id
             }
         }
-        return names
+        return map
     }
 
     private fun writeToMediaStoreDownloads(
@@ -115,6 +129,9 @@ class AndroidOutputPathProvider(
     ): SaveResult = try {
         val cleaned = sanitizeFileName(fileName)
         val safeName = if (overwrite) cleaned else makeUnique(cleaned, listExistingNames())
+        if (overwrite) {
+            deleteExistingMediaStoreByName(safeName)
+        }
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, safeName)
             put(MediaStore.Downloads.MIME_TYPE, mimeType)
@@ -173,6 +190,14 @@ class AndroidOutputPathProvider(
         names
     }.getOrDefault(emptySet())
 
+    private fun deleteExistingMediaStoreByName(displayName: String) {
+        runCatching {
+            val selection = "${MediaStore.Downloads.DISPLAY_NAME} = ? AND (${MediaStore.Downloads.RELATIVE_PATH} = ? OR ${MediaStore.Downloads.RELATIVE_PATH} LIKE ?)"
+            val args = arrayOf(displayName, DEFAULT_RELATIVE_PATH, "$DEFAULT_RELATIVE_PATH/%")
+            resolver.delete(MediaStore.Downloads.EXTERNAL_CONTENT_URI, selection, args)
+        }
+    }
+
     suspend fun renameInPlace(uri: Uri, newDisplayName: String): Boolean = withContext(Dispatchers.IO) {
         runCatching {
             val safeName = sanitizeFileName(newDisplayName)
@@ -201,10 +226,10 @@ class AndroidOutputPathProvider(
         val base = if (dot > 0) desired.substring(0, dot) else desired
         val ext = if (dot > 0) desired.substring(dot) else ""
         var counter = 1
-        while (existing.contains("${base}_$counter$ext")) {
+        while (counter <= 9999 && existing.contains("${base}_$counter$ext")) {
             counter++
         }
-        return "${base}_$counter$ext"
+        return if (counter <= 9999) "${base}_$counter$ext" else "${base}_${System.currentTimeMillis()}$ext"
     }
 
     private fun friendlyTreeName(uri: Uri): String {

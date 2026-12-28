@@ -46,6 +46,7 @@ data class AdjustmentParams(
     val sharpness: Float = 0f,
     val noiseReduction: Float = 0f,
     val clarity: Float = 0f,
+    val vignette: Float = 0f,
     val curveLift: Float = 0f,
     val curveGamma: Float = 1f,
     val curveGain: Float = 1f,
@@ -54,7 +55,7 @@ data class AdjustmentParams(
         get() = exposure == 0f && contrast == 0f && highlights == 0f &&
             shadows == 0f && vibrance == 0f && saturation == 0f &&
             temperature == 0f && tint == 0f && sharpness == 0f &&
-            noiseReduction == 0f && clarity == 0f &&
+            noiseReduction == 0f && clarity == 0f && vignette == 0f &&
             curveLift == 0f && curveGamma == 1f && curveGain == 1f
 }
 
@@ -149,19 +150,26 @@ object ToolCatalog {
     // Fit-to-Ratio and Passport Size are integrated directly inside Crop & Rotate.
     val all: List<ToolDescriptor> = listOf(
         ToolDescriptor("compress", "Compress", ToolCategory.OPTIMIZE, "Single & batch file size reduction", isBatchCapable = true),
-        ToolDescriptor("adjust", "Adjust & Filters", ToolCategory.EDIT, "Tone, color, sharpness & 18 filter presets", isBatchCapable = true),
-        ToolDescriptor("crop_rotate", "Crop & Rotate", ToolCategory.TRANSFORM, "Crop, rotate, Fit-to-Ratio & Passport Size", isBatchCapable = false),
-        ToolDescriptor("cut_merge", "Cut & Merge", ToolCategory.UTILITY, "Visual cut lines with zoom loupe & merge", isBatchCapable = false),
-        ToolDescriptor("collage", "Collage", ToolCategory.UTILITY, "2–5 images, templates, vertical/horizontal & zoom", isBatchCapable = false),
+        ToolDescriptor("adjust", "Adjust & Filters", ToolCategory.EDIT, "Tone, color, vignette & 19 filters incl. Cobalt", isBatchCapable = true),
+        ToolDescriptor("crop_rotate", "Crop & Rotate", ToolCategory.TRANSFORM, "Crop, rotate, Distort, Free Edit & Passport", isBatchCapable = false),
+        ToolDescriptor("cut_merge", "Cut & Merge", ToolCategory.UTILITY, "Visual cut lines, 5-way zoom & landscape/portrait", isBatchCapable = false),
+        ToolDescriptor("collage", "Collage", ToolCategory.UTILITY, "2–5 images, shapes, border gap & zoom", isBatchCapable = false),
+        ToolDescriptor("layers", "Layers & Objects", ToolCategory.EDIT, "Multi-image layers, transform, opacity & order", isBatchCapable = false),
+        ToolDescriptor("draw", "Draw", ToolCategory.EDIT, "Freehand brush drawing on images with zoom", isBatchCapable = false),
+        ToolDescriptor("retouch", "Photo Retouch", ToolCategory.EDIT, "Smooth skin, whiten teeth, red-eye & blemishes", isBatchCapable = false),
+        ToolDescriptor("signature", "Signature Creator", ToolCategory.UTILITY, "Draw & export transparent PNG signatures", isBatchCapable = false),
+        ToolDescriptor("stamp_editor", "Stamp Editor", ToolCategory.UTILITY, "Extract, import, place & move stamps", isBatchCapable = false),
+        ToolDescriptor("shadow_removal", "Shadow Removal", ToolCategory.EDIT, "Even out shadows for crisp document reading", isBatchCapable = false),
         ToolDescriptor("batch_rename", "Batch Rename", ToolCategory.UTILITY, "Prefix, suffix, date, regex & case patterns", isBatchCapable = true),
         ToolDescriptor("palette", "Color Palette", ToolCategory.UTILITY, "Pure-Kotlin k-means swatch extractor", isBatchCapable = false),
         ToolDescriptor("ocr", "OCR Text Copy", ToolCategory.AI, "Offline Latin text recognition & copy", usesAiModel = true),
-        ToolDescriptor("text_eraser", "Text Eraser", ToolCategory.AI, "Auto OCR or zoomable manual brush erase", usesAiModel = true),
+        ToolDescriptor("text_eraser", "Text Eraser", ToolCategory.AI, "Keyword erase, auto OCR or zoomable brush", usesAiModel = true),
         ToolDescriptor("text_blur", "Text Blur", ToolCategory.AI, "Auto OCR or zoomable manual brush blur", usesAiModel = true),
-        ToolDescriptor("text_highlight", "Text Highlight", ToolCategory.AI, "Color highlights with keyword filtering", usesAiModel = true),
+        ToolDescriptor("text_highlight", "Text Highlight", ToolCategory.AI, "Color highlights with exact keyword match", usesAiModel = true),
+        ToolDescriptor("text_editor", "Text Editor", ToolCategory.AI, "Find/remove, find/replace or add image text", usesAiModel = true),
         ToolDescriptor("bg_removal", "Background Removal", ToolCategory.AI, "Cutout & background color replacement", usesAiModel = true),
         ToolDescriptor("watermark", "Watermark", ToolCategory.UTILITY, "Live text watermark (corner, center, tiled)", isBatchCapable = true),
-        ToolDescriptor("convert", "Format Convert", ToolCategory.OPTIMIZE, "Convert JPEG, PNG & WebP with EXIF stripped", isBatchCapable = true),
+        ToolDescriptor("convert", "Format Convert", ToolCategory.OPTIMIZE, "Convert JPEG, PNG, WebP & PDF (EXIF stripped)", isBatchCapable = true),
     )
 
     val passportPresets: List<PassportPreset> = listOf(

@@ -4,13 +4,14 @@ import com.glassedit.domain.model.FilterPreset
 import com.glassedit.util.ColorMatrixMath
 
 /**
- * 18 classic offline filter presets built purely from 4x5 color matrices.
+ * 19 classic offline filter presets built purely from 4x5 color matrices.
  * Chains multiply matrices and apply once via [combineChain].
  */
 object FilterLibrary {
 
     val presets: List<FilterPreset> = listOf(
         FilterPreset("original", "Original", ColorMatrixMath.identity()),
+        FilterPreset("cobalt", "Cobalt", ColorMatrixMath.chain(listOf(ColorMatrixMath.contrast(1.16f), ColorMatrixMath.saturation(0.92f), ColorMatrixMath.rgbScale(0.76f, 0.90f, 1.32f, -4f)))),
         FilterPreset("bw_classic", "B&W Classic", ColorMatrixMath.saturation(0f)),
         FilterPreset("bw_noir", "B&W Noir", ColorMatrixMath.chain(listOf(ColorMatrixMath.saturation(0f), ColorMatrixMath.contrast(1.45f)))),
         FilterPreset("bw_soft", "B&W Soft", ColorMatrixMath.chain(listOf(ColorMatrixMath.saturation(0f), ColorMatrixMath.contrast(0.88f), ColorMatrixMath.rgbScale(1.05f, 1.05f, 1.05f, 10f)))),

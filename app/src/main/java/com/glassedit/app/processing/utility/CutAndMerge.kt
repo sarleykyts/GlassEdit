@@ -87,6 +87,8 @@ object CutAndMerge {
                         val canvas = Canvas(out)
                         canvas.drawBitmap(topPart, Rect(0, 0, alignedW, topPart.height), Rect(0, 0, alignedW, topPart.height), null)
                         canvas.drawBitmap(bottomPart, Rect(0, 0, alignedW, bottomPart.height), Rect(0, topPart.height, alignedW, out.height), null)
+                        if (topPart !== source && !topPart.isRecycled) topPart.recycle()
+                        if (bottomPart !== source && !bottomPart.isRecycled) bottomPart.recycle()
                         out
                     }
                     CutMode.MULTI_CUT -> source
@@ -106,6 +108,8 @@ object CutAndMerge {
                         val canvas = Canvas(out)
                         canvas.drawBitmap(leftPart, Rect(0, 0, leftPart.width, alignedH), Rect(0, 0, leftPart.width, alignedH), null)
                         canvas.drawBitmap(rightPart, Rect(0, 0, rightPart.width, alignedH), Rect(leftPart.width, 0, out.width, alignedH), null)
+                        if (leftPart !== source && !leftPart.isRecycled) leftPart.recycle()
+                        if (rightPart !== source && !rightPart.isRecycled) rightPart.recycle()
                         out
                     }
                     CutMode.MULTI_CUT -> source

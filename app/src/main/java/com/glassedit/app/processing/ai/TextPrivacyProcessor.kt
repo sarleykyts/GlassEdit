@@ -32,7 +32,11 @@ object TextPrivacyProcessor {
             val safeSrc = if (source.config == Bitmap.Config.HARDWARE) {
                 source.copy(Bitmap.Config.ARGB_8888, false)
             } else source
-            c.drawBitmap(safeSrc, 0f, 0f, null)
+            try {
+                c.drawBitmap(safeSrc, 0f, 0f, null)
+            } finally {
+                if (safeSrc !== source && !safeSrc.isRecycled) safeSrc.recycle()
+            }
             out
         }
     }

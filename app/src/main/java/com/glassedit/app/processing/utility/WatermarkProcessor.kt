@@ -27,6 +27,9 @@ object WatermarkProcessor {
         textSizeRatio: Float = 0.055f,
         position: WatermarkPosition = WatermarkPosition.BOTTOM_RIGHT,
         colorArgb: Int = Color.WHITE,
+        offsetXNorm: Float = 0f,
+        offsetYNorm: Float = 0f,
+        scaleMultiplier: Float = 1f,
     ): Bitmap = withContext(Dispatchers.Default) {
         val out = if (source.config == Bitmap.Config.ARGB_8888 && source.isMutable) {
             source.copy(Bitmap.Config.ARGB_8888, true)
@@ -45,43 +48,46 @@ object WatermarkProcessor {
         val a = alpha.coerceIn(20, 255)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.argb(a, Color.red(colorArgb), Color.green(colorArgb), Color.blue(colorArgb))
-            textSize = (minOf(out.width, out.height) * textSizeRatio).coerceAtLeast(18f)
+            val safeScale = if (scaleMultiplier.isFinite()) scaleMultiplier.coerceIn(0.4f, 4f) else 1f
+            textSize = (minOf(out.width, out.height) * textSizeRatio * safeScale).coerceAtLeast(18f)
             val isDark = (Color.red(colorArgb) * 30 + Color.green(colorArgb) * 59 + Color.blue(colorArgb) * 11) / 100 < 128
             setShadowLayer(4f, 1.5f, 1.5f, if (isDark) Color.argb((a * 0.55f).toInt(), 255, 255, 255) else Color.argb((a * 0.7f).toInt(), 0, 0, 0))
             isFakeBoldText = true
         }
         val margin = minOf(out.width, out.height) * 0.045f
+        val dx = if (offsetXNorm.isFinite()) offsetXNorm.coerceIn(-1f, 1f) * out.width else 0f
+        val dy = if (offsetYNorm.isFinite()) offsetYNorm.coerceIn(-1f, 1f) * out.height else 0f
         val topY = margin - paint.ascent()
         val centerY = out.height * 0.5f - (paint.descent() + paint.ascent()) * 0.5f
 
         when (position) {
             WatermarkPosition.TOP_LEFT -> {
                 paint.textAlign = Paint.Align.LEFT
-                canvas.drawText(text, margin, topY, paint)
+                canvas.drawText(text, margin + dx, topY + dy, paint)
             }
             WatermarkPosition.TOP_CENTER -> {
                 paint.textAlign = Paint.Align.CENTER
-                canvas.drawText(text, out.width * 0.5f, topY, paint)
+                canvas.drawText(text, out.width * 0.5f + dx, topY + dy, paint)
             }
             WatermarkPosition.TOP_RIGHT -> {
                 paint.textAlign = Paint.Align.RIGHT
-                canvas.drawText(text, out.width - margin, topY, paint)
+                canvas.drawText(text, out.width - margin + dx, topY + dy, paint)
             }
             WatermarkPosition.CENTER -> {
                 paint.textAlign = Paint.Align.CENTER
-                canvas.drawText(text, out.width * 0.5f, centerY, paint)
+                canvas.drawText(text, out.width * 0.5f + dx, centerY + dy, paint)
             }
             WatermarkPosition.BOTTOM_LEFT -> {
                 paint.textAlign = Paint.Align.LEFT
-                canvas.drawText(text, margin, out.height - margin, paint)
+                canvas.drawText(text, margin + dx, out.height - margin + dy, paint)
             }
             WatermarkPosition.BOTTOM_CENTER -> {
                 paint.textAlign = Paint.Align.CENTER
-                canvas.drawText(text, out.width * 0.5f, out.height - margin, paint)
+                canvas.drawText(text, out.width * 0.5f + dx, out.height - margin + dy, paint)
             }
             WatermarkPosition.BOTTOM_RIGHT -> {
                 paint.textAlign = Paint.Align.RIGHT
-                canvas.drawText(text, out.width - margin, out.height - margin, paint)
+                canvas.drawText(text, out.width - margin + dx, out.height - margin + dy, paint)
             }
             WatermarkPosition.TILED -> {
                 paint.textAlign = Paint.Align.CENTER

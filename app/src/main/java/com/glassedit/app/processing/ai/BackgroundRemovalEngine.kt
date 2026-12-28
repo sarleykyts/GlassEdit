@@ -43,14 +43,18 @@ class BackgroundRemovalEngine(context: Context) {
             val hwSafe = if (source.config == Bitmap.Config.HARDWARE) {
                 source.copy(Bitmap.Config.ARGB_8888, false)
             } else source
-            Canvas(copy).drawBitmap(hwSafe, 0f, 0f, null)
+            try {
+                Canvas(copy).drawBitmap(hwSafe, 0f, 0f, null)
+            } finally {
+                if (hwSafe !== source && !hwSafe.isRecycled) hwSafe.recycle()
+            }
             copy
         }
 
-        val (maskData, maskW, maskH) = runSelfieSegmentationMask(safeSource)
-        val fgCoverage = maskData.count { it > 0.5f }.toFloat() / maskData.size.coerceAtLeast(1)
-
         try {
+            val (maskData, maskW, maskH) = runSelfieSegmentationMask(safeSource)
+            val fgCoverage = maskData.count { it > 0.5f }.toFloat() / maskData.size.coerceAtLeast(1)
+
             return@withContext if (fgCoverage >= 0.06f && fgCoverage <= 0.94f) {
                 val composited = compositeWithResampledMask(safeSource, maskData, maskW, maskH, replacementColor)
                 CutoutResult(

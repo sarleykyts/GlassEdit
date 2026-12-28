@@ -86,11 +86,13 @@ fun CompareImageView(
         if (!showingOriginal && vignetteStrength > 0f) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val radius = hypot(size.width * 0.5f, size.height * 0.5f).coerceAtLeast(1f)
+                val s = vignetteStrength.coerceIn(0f, 1f)
                 drawRect(
                     brush = Brush.radialGradient(
                         0.0f to Color.Transparent,
-                        0.55f to Color.Transparent,
-                        1.0f to Color.Black.copy(alpha = (vignetteStrength * 0.85f).coerceIn(0f, 0.88f)),
+                        0.35f to Color.Black.copy(alpha = (0.35f * 0.35f * 0.35f * 0.35f * s * 0.78f).coerceIn(0f, 0.78f)),
+                        0.70f to Color.Black.copy(alpha = (0.70f * 0.70f * 0.70f * 0.70f * s * 0.78f).coerceIn(0f, 0.78f)),
+                        1.0f to Color.Black.copy(alpha = (s * 0.78f).coerceIn(0f, 0.78f)),
                         center = Offset(size.width * 0.5f, size.height * 0.5f),
                         radius = radius,
                     ),

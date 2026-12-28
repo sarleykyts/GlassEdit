@@ -90,11 +90,15 @@ object AdjustmentsProcessor {
         var result = working
         if (params.noiseReduction > 0f) {
             val radius = if (isPreview) 1 else 2
-            result = applySimplifiedBilateral(result, radius, params.noiseReduction)
+            val denoised = applySimplifiedBilateral(result, radius, params.noiseReduction)
+            if (denoised !== result && result !== source && !result.isRecycled) result.recycle()
+            result = denoised
         }
         if (params.sharpness > 0f || params.clarity > 0f) {
             val amount = (params.sharpness * 0.8f + params.clarity * 0.5f).coerceIn(0f, 1.4f)
-            result = applySharpen3x3(result, amount)
+            val sharpened = applySharpen3x3(result, amount)
+            if (sharpened !== result && result !== source && !result.isRecycled) result.recycle()
+            result = sharpened
         }
 
         if (params.vignette > 0f) {

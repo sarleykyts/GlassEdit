@@ -178,6 +178,15 @@ private data class CropSnapshot(
     val panY: Float,
     val fitMode: Boolean,
     val passportMode: Boolean,
+    val cropSubMode: String,
+    val distTl: Pair<Float, Float>,
+    val distTr: Pair<Float, Float>,
+    val distBr: Pair<Float, Float>,
+    val distBl: Pair<Float, Float>,
+    val freeLeft: Float,
+    val freeTop: Float,
+    val freeRight: Float,
+    val freeBottom: Float,
 )
 
 @OptIn(FlowPreview::class)
@@ -200,33 +209,42 @@ fun GlassEditAppRoot(
 
     // Stable top-level callbacks so ActivityResultLaunchers are registered ONCE for the
     // entire app lifecycle (fixes crashes when opening/switching tools rapidly).
-    var onSingleUriPicked by remember { mutableStateOf<(Uri) -> Unit>({}) }
-    var onCollageUrisPicked by remember { mutableStateOf<(List<Uri>) -> Unit>({}) }
-    var onBatchUrisPicked by remember { mutableStateOf<(List<Uri>) -> Unit>({}) }
-    var onLayerUriPicked by remember { mutableStateOf<(Uri) -> Unit>({}) }
+    var activePickerToolId by remember { mutableStateOf<String?>(null) }
+    var onSingleUriPicked by remember { mutableStateOf<(String?, Uri) -> Unit>({ _, _ -> }) }
+    var onCollageUrisPicked by remember { mutableStateOf<(String?, List<Uri>) -> Unit>({ _, _ -> }) }
+    var onBatchUrisPicked by remember { mutableStateOf<(String?, List<Uri>) -> Unit>({ _, _ -> }) }
+    var onLayerUriPicked by remember { mutableStateOf<(String?, Uri) -> Unit>({ _, _ -> }) }
 
     val singlePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
-        if (uri != null) onSingleUriPicked(uri)
+        val owner = activePickerToolId
+        val active = (route as? AppRoute.Tool)?.descriptor?.id
+        if (uri != null && (owner == null || owner == active)) onSingleUriPicked(owner, uri)
     }
 
     val collagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 5),
     ) { uris ->
-        if (uris.isNotEmpty()) onCollageUrisPicked(uris)
+        val owner = activePickerToolId
+        val active = (route as? AppRoute.Tool)?.descriptor?.id
+        if (uris.isNotEmpty() && (owner == null || owner == active)) onCollageUrisPicked(owner, uris)
     }
 
     val batchPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 20),
     ) { uris ->
-        if (uris.isNotEmpty()) onBatchUrisPicked(uris)
+        val owner = activePickerToolId
+        val active = (route as? AppRoute.Tool)?.descriptor?.id
+        if (uris.isNotEmpty() && (owner == null || owner == active)) onBatchUrisPicked(owner, uris)
     }
 
     val layerPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
-        if (uri != null) onLayerUriPicked(uri)
+        val owner = activePickerToolId
+        val active = (route as? AppRoute.Tool)?.descriptor?.id
+        if (uri != null && (owner == null || owner == active)) onLayerUriPicked(owner, uri)
     }
 
     val rootPalette = LocalGlassPalette.current
@@ -307,7 +325,12 @@ fun GlassEditAppRoot(
                 val bitmapUndoStack = remember(tool.id) { mutableStateListOf<Bitmap>() }
                 fun pushBitmapUndo(bmp: Bitmap?) {
                     if (bmp == null) return
-                    if (bitmapUndoStack.size >= 10) bitmapUndoStack.removeAt(0)
+                    if (bitmapUndoStack.size >= 10) {
+                        val dropped = bitmapUndoStack.removeAt(0)
+                        if (dropped !== previewBitmap && dropped !== workingBitmap && !bitmapUndoStack.contains(dropped) && !dropped.isRecycled) {
+                            dropped.recycle()
+                        }
+                    }
                     bitmapUndoStack.add(bmp)
                 }
 
@@ -371,7 +394,24 @@ fun GlassEditAppRoot(
                 var rotatedCropSource by remember(tool.id) { mutableStateOf<Bitmap?>(null) }
                 val cropUndoStack = remember(tool.id) { mutableStateListOf<CropSnapshot>() }
                 fun pushCropUndo() {
-                    val snap = CropSnapshot(rotationBase, rotationFine, cropZoom, cropPanX, cropPanY, fitToRatioMode, passportMode)
+                    val snap = CropSnapshot(
+                        rotationBase = rotationBase,
+                        rotationFine = rotationFine,
+                        zoom = cropZoom,
+                        panX = cropPanX,
+                        panY = cropPanY,
+                        fitMode = fitToRatioMode,
+                        passportMode = passportMode,
+                        cropSubMode = cropSubMode,
+                        distTl = distTl,
+                        distTr = distTr,
+                        distBr = distBr,
+                        distBl = distBl,
+                        freeLeft = freeLeft,
+                        freeTop = freeTop,
+                        freeRight = freeRight,
+                        freeBottom = freeBottom,
+                    )
                     if (cropUndoStack.lastOrNull() != snap) {
                         if (cropUndoStack.size >= 20) cropUndoStack.removeAt(0)
                         cropUndoStack.add(snap)
@@ -400,6 +440,7 @@ fun GlassEditAppRoot(
                 }
                 var selectedTemplate by remember(availableTemplates) { mutableStateOf(availableTemplates.first()) }
                 val collageBitmaps = remember(tool.id) { mutableStateListOf<Bitmap>() }
+                val collageUris = remember(tool.id) { mutableStateListOf<Uri?>() }
                 val collageTransforms = remember(tool.id) { mutableStateListOf<CollageCellTransform>() }
                 var collageGap by remember(tool.id) { mutableFloatStateOf(10f) }
                 var collageShape by remember(tool.id) { mutableStateOf(CollageShape.RECTANGLE) }
@@ -466,6 +507,9 @@ fun GlassEditAppRoot(
                 var wmPanY by remember(tool.id) { mutableFloatStateOf(0f) }
                 var wmBoxSize by remember(tool.id) { mutableStateOf(IntSize.Zero) }
                 var wmZoomTarget by remember(tool.id) { mutableStateOf("image") }
+                var wmTextScale by remember(tool.id) { mutableFloatStateOf(1f) }
+                var wmTextOffsetX by remember(tool.id) { mutableFloatStateOf(0f) }
+                var wmTextOffsetY by remember(tool.id) { mutableFloatStateOf(0f) }
 
                 // Freehand Draw tool
                 val drawStrokes = remember(tool.id) { mutableStateListOf<FreehandDrawStroke>() }
@@ -494,6 +538,7 @@ fun GlassEditAppRoot(
 
                 // Layers & Object Editing
                 val layerObjects = remember(tool.id) { mutableStateListOf<LayerObject>() }
+                val layerUris = remember(tool.id) { mutableMapOf<String, Uri>() }
                 var selectedLayerIdx by remember(tool.id) { mutableIntStateOf(-1) }
 
                 // Signature Creator
@@ -505,15 +550,19 @@ fun GlassEditAppRoot(
                 // Stamp Editor
                 var stampThreshold by remember(tool.id) { mutableFloatStateOf(205f) }
                 var stampOverlay by remember(tool.id) { mutableStateOf<LayerObject?>(null) }
+                var stampOverlayUri by remember(tool.id) { mutableStateOf<Uri?>(null) }
                 var extractedStamp by remember(tool.id) { mutableStateOf<ExtractedStamp?>(null) }
                 var stampPasteMode by remember(tool.id) { mutableStateOf(false) }
                 var sigPlaceMode by remember(tool.id) { mutableStateOf(false) }
                 var sigLayer by remember(tool.id) { mutableStateOf<LayerObject?>(null) }
+                var sigLayerUri by remember(tool.id) { mutableStateOf<Uri?>(null) }
                 var sigPreviewBmp by remember(tool.id) { mutableStateOf<Bitmap?>(null) }
 
                 // Bind top-level picker callbacks to the active tool safely
                 LaunchedEffect(tool.id, collageCount) {
-                    onSingleUriPicked = { uri ->
+                    activePickerToolId = tool.id
+                    onSingleUriPicked = { owner, uri ->
+                        if (owner != null && owner != tool.id) return@onSingleUriPicked
                         selectedUri = uri
                         manualStrokes.clear()
                         bitmapUndoStack.clear()
@@ -542,14 +591,18 @@ fun GlassEditAppRoot(
                             }
                         }
                     }
-                    onCollageUrisPicked = { uris ->
+                    onCollageUrisPicked = { owner, uris ->
+                        if (owner != null && owner != tool.id) return@onCollageUrisPicked
                         scope.launch {
                             try {
+                                val appResolver = context.applicationContext.contentResolver
                                 collageBitmaps.clear()
+                                collageUris.clear()
                                 collageTransforms.clear()
                                 uris.take(collageCount).forEach { u ->
-                                    val bmp = ImageIO.decodePreview(context.contentResolver, u, maxEdge = 1024)
+                                    val bmp = ImageIO.decodePreview(appResolver, u, maxEdge = 1024)
                                     collageBitmaps.add(bmp)
+                                    collageUris.add(u)
                                     collageTransforms.add(CollageCellTransform())
                                 }
                                 toast = "Loaded ${collageBitmaps.size}/$collageCount images"
@@ -558,15 +611,17 @@ fun GlassEditAppRoot(
                             }
                         }
                     }
-                    onBatchUrisPicked = { uris ->
+                    onBatchUrisPicked = { owner, uris ->
+                        if (owner != null && owner != tool.id) return@onBatchUrisPicked
                         batchUris.clear()
                         uris.forEach { u -> batchUris.add(u to resolveDisplayName(context, u)) }
                         toast = "Selected ${batchUris.size} images"
                     }
-                    onLayerUriPicked = { uri ->
+                    onLayerUriPicked = { owner, uri ->
+                        if (owner != null && owner != tool.id) return@onLayerUriPicked
                         scope.launch {
                             try {
-                                val bmp = ImageIO.decodePreview(context.contentResolver, uri, maxEdge = 1024)
+                                val bmp = ImageIO.decodePreview(context.applicationContext.contentResolver, uri, maxEdge = 1024)
                                 if (tool.id == "signature") {
                                     sigLayer = LayerObject(
                                         id = "sig_${System.currentTimeMillis()}",
@@ -574,6 +629,7 @@ fun GlassEditAppRoot(
                                         bitmap = bmp,
                                         scale = 0.48f,
                                     )
+                                    sigLayerUri = uri
                                     sigPlaceMode = true
                                     toast = "Imported transparent signature"
                                 } else if (tool.id == "stamp_editor") {
@@ -583,6 +639,7 @@ fun GlassEditAppRoot(
                                         bitmap = bmp,
                                         scale = 0.42f,
                                     )
+                                    stampOverlayUri = uri
                                     stampPasteMode = true
                                     toast = "Imported stamp — adjust X/Y/Rotate & Save"
                                 } else {
@@ -593,6 +650,7 @@ fun GlassEditAppRoot(
                                         scale = 0.55f,
                                     )
                                     layerObjects.add(obj)
+                                    layerUris[obj.id] = uri
                                     selectedLayerIdx = layerObjects.lastIndex
                                     toast = "Added ${obj.name}"
                                 }
@@ -838,6 +896,15 @@ fun GlassEditAppRoot(
                                 cropPanY = prev.panY
                                 fitToRatioMode = prev.fitMode
                                 passportMode = prev.passportMode
+                                cropSubMode = prev.cropSubMode
+                                distTl = prev.distTl
+                                distTr = prev.distTr
+                                distBr = prev.distBr
+                                distBl = prev.distBl
+                                freeLeft = prev.freeLeft
+                                freeTop = prev.freeTop
+                                freeRight = prev.freeRight
+                                freeBottom = prev.freeBottom
                                 toast = "Undid crop/rotate change"
                             }
                         }
@@ -867,6 +934,9 @@ fun GlassEditAppRoot(
                             wmZoom = 1f
                             wmPanX = 0f
                             wmPanY = 0f
+                            wmTextScale = 1f
+                            wmTextOffsetX = 0f
+                            wmTextOffsetY = 0f
                             toast = "Reset watermark"
                         }
                         "draw" -> {
@@ -994,26 +1064,57 @@ fun GlassEditAppRoot(
                                             batchStatus = "Saved $savedCount/${batchUris.size} to ${outputProvider.displayPath}"
                                             toast = "Batch saved ($savedCount files)"
                                         } else {
-                                            val bmp = workingBitmap ?: return@launch
-                                            val bytes = ImageOptimizer.compress(bmp, quality.toInt(), selectedFormat, cacheDir = context.cacheDir)
-                                            val name = "Croply_${tool.id}_${System.currentTimeMillis()}.${selectedFormat.extension}"
-                                            val res = outputProvider.writeBytes(name, selectedFormat.mimeType, bytes)
-                                            toast = saveToastMessage(res, outputProvider.displayPath)
+                                            val appResolver = context.applicationContext.contentResolver
+                                            val fullBmp = selectedUri?.let { ImageIO.decodeFull(appResolver, it) }
+                                            val bmp = fullBmp ?: workingBitmap ?: return@launch
+                                            try {
+                                                val bytes = ImageOptimizer.compress(bmp, quality.toInt(), selectedFormat, cacheDir = context.applicationContext.cacheDir)
+                                                val name = "Croply_${tool.id}_${System.currentTimeMillis()}.${selectedFormat.extension}"
+                                                val res = outputProvider.writeBytes(name, selectedFormat.mimeType, bytes)
+                                                toast = saveToastMessage(res, outputProvider.displayPath)
+                                            } finally {
+                                                if (fullBmp != null && fullBmp !== workingBitmap && fullBmp !== previewBitmap && !fullBmp.isRecycled) fullBmp.recycle()
+                                            }
                                         }
                                     }
 
                                     "collage" -> {
-                                        val rendered = CollageRenderer.render(
-                                            template = selectedTemplate,
-                                            bitmaps = collageBitmaps,
-                                            transforms = collageTransforms,
-                                            gapPx = collageGap.toInt(),
-                                            shape = collageShape,
-                                        )
-                                        val bytes = ImageIO.encodeClean(rendered, OutputFormat.PNG, quality = 100, cacheDir = context.cacheDir)
-                                        val name = "Croply_collage_${System.currentTimeMillis()}.png"
-                                        val res = outputProvider.writeBytes(name, OutputFormat.PNG.mimeType, bytes)
-                                        toast = saveToastMessage(res, outputProvider.displayPath)
+                                        val appResolver = context.applicationContext.contentResolver
+                                        val fullCells = mutableListOf<Bitmap>()
+                                        val ownedCells = mutableListOf<Bitmap>()
+                                        try {
+                                            collageBitmaps.forEachIndexed { idx, fallback ->
+                                                val u = collageUris.getOrNull(idx)
+                                                if (u != null) {
+                                                    val decoded = runCatching { ImageIO.decodeFull(appResolver, u) }.getOrNull()
+                                                    if (decoded != null) {
+                                                        fullCells.add(decoded)
+                                                        ownedCells.add(decoded)
+                                                    } else {
+                                                        fullCells.add(fallback)
+                                                    }
+                                                } else {
+                                                    fullCells.add(fallback)
+                                                }
+                                            }
+                                            val rendered = CollageRenderer.render(
+                                                template = selectedTemplate,
+                                                bitmaps = fullCells,
+                                                transforms = collageTransforms,
+                                                gapPx = collageGap.toInt(),
+                                                shape = collageShape,
+                                            )
+                                            try {
+                                                val bytes = ImageIO.encodeClean(rendered, OutputFormat.PNG, quality = 100, cacheDir = context.applicationContext.cacheDir)
+                                                val name = "Croply_collage_${System.currentTimeMillis()}.png"
+                                                val res = outputProvider.writeBytes(name, OutputFormat.PNG.mimeType, bytes)
+                                                toast = saveToastMessage(res, outputProvider.displayPath)
+                                            } finally {
+                                                if (!rendered.isRecycled) rendered.recycle()
+                                            }
+                                        } finally {
+                                            ownedCells.forEach { if (!it.isRecycled) it.recycle() }
+                                        }
                                     }
 
                                     "crop_rotate" -> {
@@ -1044,8 +1145,10 @@ fun GlassEditAppRoot(
                                                 panYNorm = cropPanY,
                                             )
                                             fitToRatioMode -> {
-                                                val w = 1600
-                                                val h = (w / selectedRatio.second).toInt().coerceAtLeast(1)
+                                                val ratio = selectedRatio.second.coerceAtLeast(0.1f)
+                                                val srcRatio = rotated.width.toFloat() / rotated.height.toFloat().coerceAtLeast(1f)
+                                                val w = if (srcRatio >= ratio) rotated.width else (rotated.height * ratio).toInt().coerceAtLeast(1)
+                                                val h = (w / ratio).toInt().coerceAtLeast(1)
                                                 TransformProcessor.fitToRatio(
                                                     bitmap = rotated,
                                                     targetWidth = w,
@@ -1056,8 +1159,10 @@ fun GlassEditAppRoot(
                                                 )
                                             }
                                             else -> {
-                                                val w = 1600
-                                                val h = (w / selectedRatio.second).toInt().coerceAtLeast(1)
+                                                val ratio = selectedRatio.second.coerceAtLeast(0.1f)
+                                                val srcRatio = rotated.width.toFloat() / rotated.height.toFloat().coerceAtLeast(1f)
+                                                val w = if (srcRatio <= ratio) rotated.width else (rotated.height * ratio).toInt().coerceAtLeast(1)
+                                                val h = (w / ratio).toInt().coerceAtLeast(1)
                                                 TransformProcessor.cropWithTransform(
                                                     bitmap = rotated,
                                                     targetWidth = w,
@@ -1075,23 +1180,35 @@ fun GlassEditAppRoot(
                                     }
 
                                     "cut_merge" -> {
-                                        val src = previewBitmap ?: return@launch
-                                        pushBitmapUndo(workingBitmap)
-                                        val outBmp = CutAndMerge.apply(
-                                            source = src,
-                                            direction = cutDirection,
-                                            mode = cutMode,
-                                            cutPos1 = cutStart,
-                                            cutPos2 = cutEnd,
-                                            trimStart = trimStart,
-                                            trimEnd = trimEnd,
-                                        )
-                                        workingBitmap = outBmp
-                                        showMergedCutPreview = true
-                                        val bytes = ImageIO.encodeClean(outBmp, OutputFormat.PNG, quality = 100, cacheDir = context.cacheDir)
-                                        val name = "Croply_cutmerge_${System.currentTimeMillis()}.png"
-                                        val res = outputProvider.writeBytes(name, OutputFormat.PNG.mimeType, bytes)
-                                        toast = saveToastMessage(res, outputProvider.displayPath)
+                                        val appResolver = context.applicationContext.contentResolver
+                                        val fullSrc = selectedUri?.let { ImageIO.decodeFull(appResolver, it) }
+                                        val saveSrc = fullSrc ?: previewBitmap ?: return@launch
+                                        try {
+                                            val saveOut = CutAndMerge.apply(
+                                                source = saveSrc,
+                                                direction = cutDirection,
+                                                mode = cutMode,
+                                                cutPos1 = cutStart,
+                                                cutPos2 = cutEnd,
+                                                trimStart = trimStart,
+                                                trimEnd = trimEnd,
+                                            )
+                                            try {
+                                                val bytes = ImageIO.encodeClean(saveOut, OutputFormat.PNG, quality = 100, cacheDir = context.applicationContext.cacheDir)
+                                                val name = "Croply_cutmerge_${System.currentTimeMillis()}.png"
+                                                val res = outputProvider.writeBytes(name, OutputFormat.PNG.mimeType, bytes)
+                                                toast = saveToastMessage(res, outputProvider.displayPath)
+                                            } finally {
+                                                if (saveOut !== saveSrc && !saveOut.isRecycled) saveOut.recycle()
+                                            }
+                                        } finally {
+                                            if (fullSrc != null && fullSrc !== previewBitmap && fullSrc !== workingBitmap && !fullSrc.isRecycled) fullSrc.recycle()
+                                        }
+                                        previewBitmap?.let { pSrc ->
+                                            pushBitmapUndo(workingBitmap)
+                                            workingBitmap = CutAndMerge.apply(pSrc, cutDirection, cutMode, cutStart, cutEnd, trimStart, trimEnd)
+                                            showMergedCutPreview = true
+                                        }
                                     }
 
                                     "adjust" -> {
@@ -1121,104 +1238,231 @@ fun GlassEditAppRoot(
                                     }
 
                                     "watermark" -> {
-                                        val src = previewBitmap ?: workingBitmap ?: return@launch
+                                        val appResolver = context.applicationContext.contentResolver
+                                        val fullSrc = selectedUri?.let { ImageIO.decodeFull(appResolver, it) }
+                                        val src = fullSrc ?: previewBitmap ?: workingBitmap ?: return@launch
                                         val wmColInt = when (watermarkColorName) {
                                             "Black" -> AndroidColor.BLACK
                                             "Navy" -> AndroidColor.rgb(22, 38, 63)
                                             "Red" -> AndroidColor.rgb(220, 38, 38)
                                             else -> AndroidColor.WHITE
                                         }
-                                        val baked = WatermarkProcessor.applyTextWatermark(
-                                            source = src,
-                                            text = watermarkText,
-                                            alpha = watermarkAlpha.toInt(),
-                                            textSizeRatio = watermarkSize,
-                                            position = watermarkPosition,
-                                            colorArgb = wmColInt,
-                                        )
-                                        val bytes = ImageIO.encodeClean(baked, OutputFormat.PNG, quality = 100, cacheDir = context.cacheDir)
-                                        val name = "Croply_watermark_${System.currentTimeMillis()}.png"
-                                        val res = outputProvider.writeBytes(name, OutputFormat.PNG.mimeType, bytes)
-                                        toast = saveToastMessage(res, outputProvider.displayPath)
+                                        try {
+                                            val baked = WatermarkProcessor.applyTextWatermark(
+                                                source = src,
+                                                text = watermarkText,
+                                                alpha = watermarkAlpha.toInt(),
+                                                textSizeRatio = watermarkSize,
+                                                position = watermarkPosition,
+                                                colorArgb = wmColInt,
+                                                offsetXNorm = wmTextOffsetX,
+                                                offsetYNorm = wmTextOffsetY,
+                                                scaleMultiplier = wmTextScale,
+                                            )
+                                            try {
+                                                val bytes = ImageIO.encodeClean(baked, OutputFormat.PNG, quality = 100, cacheDir = context.applicationContext.cacheDir)
+                                                val name = "Croply_watermark_${System.currentTimeMillis()}.png"
+                                                val res = outputProvider.writeBytes(name, OutputFormat.PNG.mimeType, bytes)
+                                                toast = saveToastMessage(res, outputProvider.displayPath)
+                                            } finally {
+                                                if (baked !== src && !baked.isRecycled) baked.recycle()
+                                            }
+                                        } finally {
+                                            if (fullSrc != null && fullSrc !== previewBitmap && fullSrc !== workingBitmap && !fullSrc.isRecycled) fullSrc.recycle()
+                                        }
                                     }
 
                                     "signature" -> {
+                                        val appResolver = context.applicationContext.contentResolver
                                         val sg = sigLayer
-                                        val outBmp = if (sigPlaceMode && previewBitmap != null && sg != null) {
-                                            LayersRenderer.composite(previewBitmap, listOf(sg))
-                                        } else {
-                                            SignatureRenderer.renderTransparent(sigStrokes.toList(), opacity = sigAlpha)
+                                        val fullBg = if (sigPlaceMode) selectedUri?.let { ImageIO.decodeFull(appResolver, it) } else null
+                                        val fullSigBmp = if (sigPlaceMode && sg != null) sigLayerUri?.let { runCatching { ImageIO.decodeFull(appResolver, it) }.getOrNull() } else null
+                                        try {
+                                            val outBmp = if (sigPlaceMode && (fullBg != null || previewBitmap != null) && sg != null) {
+                                                val layerToDraw = if (fullSigBmp != null) sg.copy(bitmap = fullSigBmp) else sg
+                                                LayersRenderer.composite(fullBg ?: previewBitmap, listOf(layerToDraw))
+                                            } else {
+                                                SignatureRenderer.renderTransparent(sigStrokes.toList(), opacity = sigAlpha)
+                                            }
+                                            try {
+                                                val bytes = ImageIO.encodeClean(outBmp, OutputFormat.PNG, quality = 100, cacheDir = context.applicationContext.cacheDir)
+                                                val name = "Croply_${if (sigPlaceMode) "signed" else "signature"}_${System.currentTimeMillis()}.png"
+                                                val res = outputProvider.writeBytes(name, OutputFormat.PNG.mimeType, bytes)
+                                                toast = saveToastMessage(res, outputProvider.displayPath)
+                                            } finally {
+                                                if (outBmp !== fullBg && outBmp !== previewBitmap && !outBmp.isRecycled) outBmp.recycle()
+                                            }
+                                        } finally {
+                                            if (fullSigBmp != null && !fullSigBmp.isRecycled) fullSigBmp.recycle()
+                                            if (fullBg != null && fullBg !== previewBitmap && !fullBg.isRecycled) fullBg.recycle()
                                         }
-                                        val bytes = ImageIO.encodeClean(outBmp, OutputFormat.PNG, quality = 100, cacheDir = context.cacheDir)
-                                        val name = "Croply_${if (sigPlaceMode) "signed" else "signature"}_${System.currentTimeMillis()}.png"
-                                        val res = outputProvider.writeBytes(name, OutputFormat.PNG.mimeType, bytes)
-                                        toast = saveToastMessage(res, outputProvider.displayPath)
                                     }
 
                                     "layers" -> {
-                                        val comp = LayersRenderer.composite(
-                                            background = previewBitmap,
-                                            layers = layerObjects.toList(),
-                                        )
-                                        workingBitmap = comp
-                                        val bytes = ImageIO.encodeClean(comp, OutputFormat.PNG, quality = 100, cacheDir = context.cacheDir)
-                                        val name = "Croply_layers_${System.currentTimeMillis()}.png"
-                                        val res = outputProvider.writeBytes(name, OutputFormat.PNG.mimeType, bytes)
-                                        toast = saveToastMessage(res, outputProvider.displayPath)
+                                        val appResolver = context.applicationContext.contentResolver
+                                        val fullBg = selectedUri?.let { ImageIO.decodeFull(appResolver, it) }
+                                        val ownedLayerBmps = mutableListOf<Bitmap>()
+                                        try {
+                                            val fullLayers = layerObjects.map { lo ->
+                                                val u = layerUris[lo.id]
+                                                val decoded = u?.let { runCatching { ImageIO.decodeFull(appResolver, it) }.getOrNull() }
+                                                if (decoded != null) {
+                                                    ownedLayerBmps.add(decoded)
+                                                    lo.copy(bitmap = decoded)
+                                                } else lo
+                                            }
+                                            val comp = LayersRenderer.composite(
+                                                background = fullBg ?: previewBitmap,
+                                                layers = fullLayers,
+                                            )
+                                            try {
+                                                val bytes = ImageIO.encodeClean(comp, OutputFormat.PNG, quality = 100, cacheDir = context.applicationContext.cacheDir)
+                                                val name = "Croply_layers_${System.currentTimeMillis()}.png"
+                                                val res = outputProvider.writeBytes(name, OutputFormat.PNG.mimeType, bytes)
+                                                toast = saveToastMessage(res, outputProvider.displayPath)
+                                            } finally {
+                                                if (comp !== fullBg && comp !== previewBitmap && !comp.isRecycled) comp.recycle()
+                                            }
+                                        } finally {
+                                            ownedLayerBmps.forEach { if (!it.isRecycled) it.recycle() }
+                                            if (fullBg != null && fullBg !== previewBitmap && !fullBg.isRecycled) fullBg.recycle()
+                                        }
                                     }
 
                                     "draw" -> {
-                                        val src = workingBitmap ?: previewBitmap ?: return@launch
-                                        val withStrokes = TableAndDrawRenderer.renderStrokes(src, drawStrokes.toList())
-                                        val rendered = if (drawSticker.text.isNotBlank()) {
-                                            TableAndDrawRenderer.renderTextSticker(withStrokes, drawSticker)
-                                        } else {
-                                            withStrokes
+                                        val appResolver = context.applicationContext.contentResolver
+                                        val fullSrc = selectedUri?.let { ImageIO.decodeFull(appResolver, it) }
+                                        val src = fullSrc ?: workingBitmap ?: previewBitmap ?: return@launch
+                                        try {
+                                            val withStrokes = TableAndDrawRenderer.renderStrokes(src, drawStrokes.toList())
+                                            val rendered = if (drawSticker.text.isNotBlank()) {
+                                                TableAndDrawRenderer.renderTextSticker(withStrokes, drawSticker)
+                                            } else {
+                                                withStrokes
+                                            }
+                                            try {
+                                                // Keep workingBitmap unbaked so strokes stay editable/undoable without double-rendering
+                                                val bytes = ImageIO.encodeClean(rendered, OutputFormat.PNG, quality = 100, cacheDir = context.applicationContext.cacheDir)
+                                                val name = "Croply_draw_${System.currentTimeMillis()}.png"
+                                                val res = outputProvider.writeBytes(name, OutputFormat.PNG.mimeType, bytes)
+                                                toast = saveToastMessage(res, outputProvider.displayPath)
+                                            } finally {
+                                                if (rendered !== withStrokes && rendered !== src && !rendered.isRecycled) rendered.recycle()
+                                                if (withStrokes !== src && !withStrokes.isRecycled) withStrokes.recycle()
+                                            }
+                                        } finally {
+                                            if (fullSrc != null && fullSrc !== workingBitmap && fullSrc !== previewBitmap && !fullSrc.isRecycled) fullSrc.recycle()
                                         }
-                                        // Keep workingBitmap unbaked so strokes stay editable/undoable without double-rendering
-                                        val bytes = ImageIO.encodeClean(rendered, OutputFormat.PNG, quality = 100, cacheDir = context.cacheDir)
-                                        val name = "Croply_draw_${System.currentTimeMillis()}.png"
-                                        val res = outputProvider.writeBytes(name, OutputFormat.PNG.mimeType, bytes)
-                                        toast = saveToastMessage(res, outputProvider.displayPath)
                                     }
 
                                     "retouch" -> {
-                                        val src = previewBitmap ?: workingBitmap ?: return@launch
-                                        val rendered = RetouchProcessor.apply(
-                                            source = src,
-                                            smoothSkin = retouchSmooth,
-                                            whitenTeeth = retouchWhiten,
-                                            reduceRedEye = retouchRedEye,
-                                            portraitBoost = retouchBoost,
-                                            removeBlemishes = retouchBlemish,
-                                        )
-                                        workingBitmap = rendered
-                                        val bytes = ImageIO.encodeClean(rendered, OutputFormat.PNG, quality = 100, cacheDir = context.cacheDir)
-                                        val name = "Croply_retouch_${System.currentTimeMillis()}.png"
-                                        val res = outputProvider.writeBytes(name, OutputFormat.PNG.mimeType, bytes)
-                                        toast = saveToastMessage(res, outputProvider.displayPath)
+                                        val appResolver = context.applicationContext.contentResolver
+                                        val fullSrc = selectedUri?.let { ImageIO.decodeFull(appResolver, it) }
+                                        val src = fullSrc ?: previewBitmap ?: workingBitmap ?: return@launch
+                                        try {
+                                            val rendered = RetouchProcessor.apply(
+                                                source = src,
+                                                smoothSkin = retouchSmooth,
+                                                whitenTeeth = retouchWhiten,
+                                                reduceRedEye = retouchRedEye,
+                                                portraitBoost = retouchBoost,
+                                                removeBlemishes = retouchBlemish,
+                                            )
+                                            try {
+                                                val bytes = ImageIO.encodeClean(rendered, OutputFormat.PNG, quality = 100, cacheDir = context.applicationContext.cacheDir)
+                                                val name = "Croply_retouch_${System.currentTimeMillis()}.png"
+                                                val res = outputProvider.writeBytes(name, OutputFormat.PNG.mimeType, bytes)
+                                                toast = saveToastMessage(res, outputProvider.displayPath)
+                                            } finally {
+                                                if (rendered !== src && !rendered.isRecycled) rendered.recycle()
+                                            }
+                                        } finally {
+                                            if (fullSrc != null && fullSrc !== previewBitmap && fullSrc !== workingBitmap && !fullSrc.isRecycled) fullSrc.recycle()
+                                        }
                                     }
 
                                     "stamp_editor" -> {
+                                        val appResolver = context.applicationContext.contentResolver
                                         val st = stampOverlay
-                                        val outBmp = if (stampPasteMode && previewBitmap != null && st != null) {
-                                            LayersRenderer.composite(previewBitmap, listOf(st))
-                                        } else {
-                                            extractedStamp?.bitmap ?: workingBitmap ?: previewBitmap ?: return@launch
+                                        val fullBg = if (stampPasteMode) selectedUri?.let { ImageIO.decodeFull(appResolver, it) } else null
+                                        val fullStampBmp = if (stampPasteMode && st != null) stampOverlayUri?.let { runCatching { ImageIO.decodeFull(appResolver, it) }.getOrNull() } else null
+                                        try {
+                                            val outBmp = if (stampPasteMode && (fullBg != null || previewBitmap != null) && st != null) {
+                                                val layerToDraw = if (fullStampBmp != null) st.copy(bitmap = fullStampBmp) else st
+                                                LayersRenderer.composite(fullBg ?: previewBitmap, listOf(layerToDraw))
+                                            } else {
+                                                extractedStamp?.bitmap ?: workingBitmap ?: previewBitmap ?: return@launch
+                                            }
+                                            try {
+                                                val bytes = ImageIO.encodeClean(outBmp, OutputFormat.PNG, quality = 100, cacheDir = context.applicationContext.cacheDir)
+                                                val name = "Croply_stamp_${System.currentTimeMillis()}.png"
+                                                val res = outputProvider.writeBytes(name, OutputFormat.PNG.mimeType, bytes)
+                                                toast = saveToastMessage(res, outputProvider.displayPath)
+                                            } finally {
+                                                if (outBmp !== fullBg && outBmp !== previewBitmap && outBmp !== workingBitmap && outBmp !== extractedStamp?.bitmap && !outBmp.isRecycled) outBmp.recycle()
+                                            }
+                                        } finally {
+                                            if (fullStampBmp != null && !fullStampBmp.isRecycled) fullStampBmp.recycle()
+                                            if (fullBg != null && fullBg !== previewBitmap && !fullBg.isRecycled) fullBg.recycle()
                                         }
-                                        val bytes = ImageIO.encodeClean(outBmp, OutputFormat.PNG, quality = 100, cacheDir = context.cacheDir)
-                                        val name = "Croply_stamp_${System.currentTimeMillis()}.png"
-                                        val res = outputProvider.writeBytes(name, OutputFormat.PNG.mimeType, bytes)
-                                        toast = saveToastMessage(res, outputProvider.displayPath)
                                     }
 
-                                else -> {
-                                        val bmp = workingBitmap ?: return@launch
-                                        val fmt = OutputFormat.PNG
-                                        val bytes = ImageIO.encodeClean(bmp, fmt, quality = 100, cacheDir = context.cacheDir)
-                                        val name = "Croply_${tool.id}_${System.currentTimeMillis()}.${fmt.extension}"
-                                        val res = outputProvider.writeBytes(name, fmt.mimeType, bytes)
-                                        toast = saveToastMessage(res, outputProvider.displayPath)
+                                    else -> {
+                                        val appResolver = context.applicationContext.contentResolver
+                                        var ownedSaveBmp: Bitmap? = null
+                                        try {
+                                            val bmp = when {
+                                                tool.id == "shadow_removal" && selectedUri != null -> {
+                                                    val full = ImageIO.decodeFull(appResolver, selectedUri ?: return@launch)
+                                                    try {
+                                                        val processed = ShadowRemovalProcessor.removeShadows(full, strength = shadowStrength)
+                                                        ownedSaveBmp = processed
+                                                        processed
+                                                    } finally {
+                                                        if (full !== ownedSaveBmp && full !== previewBitmap && full !== workingBitmap && !full.isRecycled) full.recycle()
+                                                    }
+                                                }
+                                                tool.id == "bg_remove" && selectedUri != null -> {
+                                                    val full = ImageIO.decodeFull(appResolver, selectedUri ?: return@launch)
+                                                    try {
+                                                        val cutout = BackgroundRemovalEngine(context.applicationContext).removeBackground(full)
+                                                        ownedSaveBmp = cutout.bitmap
+                                                        cutout.bitmap
+                                                    } finally {
+                                                        if (full !== ownedSaveBmp && full !== previewBitmap && full !== workingBitmap && !full.isRecycled) full.recycle()
+                                                    }
+                                                }
+                                                (tool.id == "text_eraser" || tool.id == "text_blur" || tool.id == "text_highlight") && manualStrokes.isNotEmpty() && selectedUri != null && workingBitmap === previewBitmap -> {
+                                                    val full = ImageIO.decodeFull(appResolver, selectedUri ?: return@launch)
+                                                    try {
+                                                        val hlColor = when (highlightColorName) {
+                                                            "Mint" -> AndroidColor.argb(120, 129, 236, 176)
+                                                            "Sky" -> AndroidColor.argb(120, 125, 211, 252)
+                                                            "Coral" -> AndroidColor.argb(120, 253, 164, 175)
+                                                            "Lavender" -> AndroidColor.argb(120, 196, 181, 253)
+                                                            else -> AndroidColor.argb(125, 255, 241, 118)
+                                                        }
+                                                        val processed = when (tool.id) {
+                                                            "text_eraser" -> TextPrivacyProcessor.eraseBrushStrokes(full, manualStrokes.toList())
+                                                            "text_blur" -> TextPrivacyProcessor.blurBrushStrokes(full, manualStrokes.toList())
+                                                            else -> TextPrivacyProcessor.highlightBrushStrokes(full, manualStrokes.toList(), hlColor)
+                                                        }
+                                                        ownedSaveBmp = processed
+                                                        processed
+                                                    } finally {
+                                                        if (full !== ownedSaveBmp && full !== previewBitmap && full !== workingBitmap && !full.isRecycled) full.recycle()
+                                                    }
+                                                }
+                                                else -> workingBitmap ?: return@launch
+                                            }
+                                            val fmt = OutputFormat.PNG
+                                            val bytes = ImageIO.encodeClean(bmp, fmt, quality = 100, cacheDir = context.applicationContext.cacheDir)
+                                            val name = "Croply_${tool.id}_${System.currentTimeMillis()}.${fmt.extension}"
+                                            val res = outputProvider.writeBytes(name, fmt.mimeType, bytes)
+                                            toast = saveToastMessage(res, outputProvider.displayPath)
+                                        } finally {
+                                            if (ownedSaveBmp != null && ownedSaveBmp !== workingBitmap && ownedSaveBmp !== previewBitmap && !ownedSaveBmp.isRecycled) ownedSaveBmp.recycle()
+                                        }
                                     }
                                 }
                             } catch (e: Throwable) {
@@ -1744,7 +1988,9 @@ fun GlassEditAppRoot(
                                                 GlassChip("$count", selected = collageCount == count, onClick = {
                                                     collageCount = count
                                                     while (collageBitmaps.size > count) {
-                                                        collageBitmaps.removeAt(collageBitmaps.lastIndex)
+                                                        val dropped = collageBitmaps.removeAt(collageBitmaps.lastIndex)
+                                                        if (collageUris.size > collageBitmaps.size) collageUris.removeAt(collageUris.lastIndex)
+                                                        if (!collageBitmaps.contains(dropped) && !dropped.isRecycled) dropped.recycle()
                                                     }
                                                     while (collageTransforms.size > count) {
                                                         collageTransforms.removeAt(collageTransforms.lastIndex)
@@ -1777,6 +2023,7 @@ fun GlassEditAppRoot(
                                                     val idx = selectedCollageCell.coerceIn(0, collageBitmaps.lastIndex)
                                                     if (idx > 0) {
                                                         val b = collageBitmaps[idx]; collageBitmaps[idx] = collageBitmaps[idx - 1]; collageBitmaps[idx - 1] = b
+                                                                    if (collageUris.size > idx) { val u = collageUris[idx]; collageUris[idx] = collageUris[idx - 1]; collageUris[idx - 1] = u }
                                                         if (idx < collageTransforms.size) {
                                                             val tr = collageTransforms[idx]; collageTransforms[idx] = collageTransforms[idx - 1]; collageTransforms[idx - 1] = tr
                                                         }
@@ -1787,6 +2034,7 @@ fun GlassEditAppRoot(
                                                     val idx = selectedCollageCell.coerceIn(0, collageBitmaps.lastIndex)
                                                     if (idx < collageBitmaps.lastIndex) {
                                                         val b = collageBitmaps[idx]; collageBitmaps[idx] = collageBitmaps[idx + 1]; collageBitmaps[idx + 1] = b
+                                                                    if (collageUris.size > idx + 1) { val u = collageUris[idx]; collageUris[idx] = collageUris[idx + 1]; collageUris[idx + 1] = u }
                                                         if (idx + 1 < collageTransforms.size) {
                                                             val tr = collageTransforms[idx]; collageTransforms[idx] = collageTransforms[idx + 1]; collageTransforms[idx + 1] = tr
                                                         }
@@ -2897,24 +3145,15 @@ fun GlassEditAppRoot(
                                             val latestWmZoom by rememberUpdatedState(wmZoom)
                                             val latestWmPanX by rememberUpdatedState(wmPanX)
                                             val latestWmPanY by rememberUpdatedState(wmPanY)
+                                            val latestWmTextScale by rememberUpdatedState(wmTextScale)
+                                            val latestWmTextOffsetX by rememberUpdatedState(wmTextOffsetX)
+                                            val latestWmTextOffsetY by rememberUpdatedState(wmTextOffsetY)
+                                            val latestWmTarget by rememberUpdatedState(wmZoomTarget)
                                             val latestWmBox by rememberUpdatedState(wmBoxSize)
                                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                                 ScrollablePillRow {
                                                     GlassChip("Zoom Whole Image", wmZoomTarget == "image", { wmZoomTarget = "image" })
-                                                    GlassChip("Zoom Watermark", wmZoomTarget == "watermark", {
-                                                        wmZoomTarget = "watermark"
-                                                        wmZoom = maxOf(wmZoom, 2f)
-                                                        wmPanX = when (watermarkPosition) {
-                                                            WatermarkPosition.TOP_LEFT, WatermarkPosition.BOTTOM_LEFT -> 0.35f
-                                                            WatermarkPosition.TOP_RIGHT, WatermarkPosition.BOTTOM_RIGHT -> -0.35f
-                                                            else -> 0f
-                                                        }
-                                                        wmPanY = when (watermarkPosition) {
-                                                            WatermarkPosition.TOP_LEFT, WatermarkPosition.TOP_CENTER, WatermarkPosition.TOP_RIGHT -> 0.35f
-                                                            WatermarkPosition.BOTTOM_LEFT, WatermarkPosition.BOTTOM_CENTER, WatermarkPosition.BOTTOM_RIGHT -> -0.35f
-                                                            else -> 0f
-                                                        }
-                                                    })
+                                                    GlassChip("Zoom Watermark", wmZoomTarget == "watermark", { wmZoomTarget = "watermark" })
                                                 }
                                                 Box(
                                                     modifier = Modifier
@@ -2925,13 +3164,19 @@ fun GlassEditAppRoot(
                                                         .onSizeChanged { wmBoxSize = it }
                                                         .pointerInput(bmp.width, bmp.height) {
                                                             detectTransformGestures { _, pan, zoomChange, _ ->
-                                                                val nextZoom = (latestWmZoom * zoomChange).coerceIn(1f, 4f)
-                                                                val maxP = ((nextZoom - 1f) * 0.5f).coerceAtLeast(0f)
                                                                 val w = latestWmBox.width.toFloat().coerceAtLeast(1f)
                                                                 val h = latestWmBox.height.toFloat().coerceAtLeast(1f)
-                                                                wmZoom = nextZoom
-                                                                wmPanX = if (nextZoom <= 1.01f) 0f else (latestWmPanX + pan.x / w).coerceIn(-maxP, maxP)
-                                                                wmPanY = if (nextZoom <= 1.01f) 0f else (latestWmPanY + pan.y / h).coerceIn(-maxP, maxP)
+                                                                if (latestWmTarget == "watermark") {
+                                                                    wmTextScale = (latestWmTextScale * zoomChange).coerceIn(0.4f, 4f)
+                                                                    wmTextOffsetX = (latestWmTextOffsetX + pan.x / w).coerceIn(-0.85f, 0.85f)
+                                                                    wmTextOffsetY = (latestWmTextOffsetY + pan.y / h).coerceIn(-0.85f, 0.85f)
+                                                                } else {
+                                                                    val nextZoom = (latestWmZoom * zoomChange).coerceIn(1f, 4f)
+                                                                    val maxP = ((nextZoom - 1f) * 0.5f).coerceAtLeast(0f)
+                                                                    wmZoom = nextZoom
+                                                                    wmPanX = if (nextZoom <= 1.01f) 0f else (latestWmPanX + pan.x / w).coerceIn(-maxP, maxP)
+                                                                    wmPanY = if (nextZoom <= 1.01f) 0f else (latestWmPanY + pan.y / h).coerceIn(-maxP, maxP)
+                                                                }
                                                             }
                                                         },
                                                 ) {
@@ -2973,11 +3218,17 @@ fun GlassEditAppRoot(
                                                             } else {
                                                                 Text(
                                                                     text = watermarkText,
-                                                                    fontSize = (watermarkSize * 320f).coerceIn(12f, 44f).sp,
+                                                                    fontSize = (watermarkSize * 320f * wmTextScale).coerceIn(10f, 120f).sp,
                                                                     fontWeight = FontWeight.Bold,
                                                                     color = wmColor.copy(alpha = wmAlpha),
                                                                     style = TextStyle(shadow = Shadow(wmShadowColor.copy(alpha = wmAlpha * 0.6f), Offset(1.5f, 1.5f), 4f)),
-                                                                    modifier = Modifier.align(wmAlign).padding(16.dp),
+                                                                    modifier = Modifier
+                                                                        .align(wmAlign)
+                                                                        .graphicsLayer {
+                                                                            translationX = wmTextOffsetX * wmBoxSize.width
+                                                                            translationY = wmTextOffsetY * wmBoxSize.height
+                                                                        }
+                                                                        .padding(16.dp),
                                                                     maxLines = 1,
                                                                 )
                                                             }
@@ -2985,20 +3236,29 @@ fun GlassEditAppRoot(
                                                     }
                                                 }
                                                 FiveWayZoomPanel(
-                                                    zoom = wmZoom,
-                                                    panX = wmPanX,
-                                                    panY = wmPanY,
-                                                    maxPan = ((wmZoom - 1f) * 0.5f).coerceAtLeast(0.01f),
+                                                    zoom = if (wmZoomTarget == "watermark") wmTextScale else wmZoom,
+                                                    panX = if (wmZoomTarget == "watermark") wmTextOffsetX else wmPanX,
+                                                    panY = if (wmZoomTarget == "watermark") wmTextOffsetY else wmPanY,
+                                                    maxPan = if (wmZoomTarget == "watermark") 0.85f else ((wmZoom - 1f) * 0.5f).coerceAtLeast(0.01f),
                                                     onZoomChange = { nextZoom ->
-                                                        wmZoom = nextZoom
-                                                        val maxP = ((nextZoom - 1f) * 0.5f).coerceAtLeast(0f)
-                                                        wmPanX = wmPanX.coerceIn(-maxP, maxP)
-                                                        wmPanY = wmPanY.coerceIn(-maxP, maxP)
+                                                        if (wmZoomTarget == "watermark") {
+                                                            wmTextScale = nextZoom.coerceIn(0.4f, 4f)
+                                                        } else {
+                                                            wmZoom = nextZoom
+                                                            val maxP = ((nextZoom - 1f) * 0.5f).coerceAtLeast(0f)
+                                                            wmPanX = wmPanX.coerceIn(-maxP, maxP)
+                                                            wmPanY = wmPanY.coerceIn(-maxP, maxP)
+                                                        }
                                                     },
                                                     onPanChange = { px, py ->
-                                                        val maxP = ((wmZoom - 1f) * 0.5f).coerceAtLeast(0f)
-                                                        wmPanX = px.coerceIn(-maxP, maxP)
-                                                        wmPanY = py.coerceIn(-maxP, maxP)
+                                                        if (wmZoomTarget == "watermark") {
+                                                            wmTextOffsetX = px.coerceIn(-0.85f, 0.85f)
+                                                            wmTextOffsetY = py.coerceIn(-0.85f, 0.85f)
+                                                        } else {
+                                                            val maxP = ((wmZoom - 1f) * 0.5f).coerceAtLeast(0f)
+                                                            wmPanX = px.coerceIn(-maxP, maxP)
+                                                            wmPanY = py.coerceIn(-maxP, maxP)
+                                                        }
                                                     },
                                                 )
                                             }
@@ -3257,50 +3517,40 @@ private fun buildLiveColorFilter(
         temperature == 0f && tint == 0f && filter.id == "original"
     if (isIdentity) return null
 
-    val expScale = 2f.pow(exposure * 1.4f)
-    val cScale = (1f + contrast * 0.9f).coerceAtLeast(0.15f)
-    val cOff = 128f * (1f - cScale)
-    val sat = (1f + saturation).coerceAtLeast(0f)
-
-    val satMatrix = ColorMatrix().apply { setToSaturation(sat) }
-    val rGain = expScale * cScale * (1f + temperature * 0.16f)
-    val gGain = expScale * cScale * (1f - tint * 0.12f)
-    val bGain = expScale * cScale * (1f - temperature * 0.16f)
-
-    val toneMatrix = ColorMatrix(
-        floatArrayOf(
-            rGain, 0f, 0f, 0f, cOff,
-            0f, gGain, 0f, 0f, cOff,
-            0f, 0f, bGain, 0f, cOff,
-            0f, 0f, 0f, 1f, 0f,
-        ),
-    )
-
-    val combined = ColorMatrix()
-    combined.set(toneMatrix)
-    combined.timesAssign(satMatrix)
-
-    if (filter.id != "original") {
-        val f = when {
-            filter.id == "cobalt" || filter.name.contains("Cobalt", true) ->
-                ColorMatrix(floatArrayOf(0.76f, 0f, 0f, 0f, -6f, 0f, 0.90f, 0f, 0f, -2f, 0f, 0f, 1.32f, 0f, 10f, 0f, 0f, 0f, 1f, 0f))
-            filter.name.contains("B&W", true) || filter.name.contains("Mono", true) || filter.name.contains("Noir", true) ->
-                ColorMatrix().apply { setToSaturation(0f) }
-            filter.name.contains("Warm", true) || filter.name.contains("Golden", true) || filter.name.contains("Sepia", true) ->
-                ColorMatrix(floatArrayOf(1.12f, 0f, 0f, 0f, 8f, 0f, 1.02f, 0f, 0f, 2f, 0f, 0f, 0.85f, 0f, -6f, 0f, 0f, 0f, 1f, 0f))
-            filter.name.contains("Cool", true) || filter.name.contains("Ice", true) || filter.name.contains("Nord", true) || filter.name.contains("Glacier", true) ->
-                ColorMatrix(floatArrayOf(0.90f, 0f, 0f, 0f, -4f, 0f, 1.0f, 0f, 0f, 0f, 0f, 0f, 1.15f, 0f, 8f, 0f, 0f, 0f, 1f, 0f))
-            filter.name.contains("Vivid", true) || filter.name.contains("Pop", true) ->
-                ColorMatrix().apply { setToSaturation(1.35f) }
-            filter.name.contains("Fade", true) || filter.name.contains("Matte", true) || filter.name.contains("Vintage", true) ->
-                ColorMatrix(floatArrayOf(0.88f, 0f, 0f, 0f, 20f, 0f, 0.88f, 0f, 0f, 18f, 0f, 0f, 0.84f, 0f, 14f, 0f, 0f, 0f, 1f, 0f))
-            else ->
-                ColorMatrix(floatArrayOf(1.06f, 0f, 0f, 0f, 4f, 0f, 1.02f, 0f, 0f, 0f, 0f, 0f, 0.96f, 0f, 4f, 0f, 0f, 0f, 1f, 0f))
-        }
-        combined.timesAssign(f)
+    val matrices = mutableListOf<FloatArray>()
+    if (exposure != 0f) {
+        val gain = 2.0f.pow(exposure)
+        matrices.add(com.glassedit.util.ColorMatrixMath.rgbScale(gain, gain, gain))
     }
-
-    return ColorFilter.colorMatrix(combined)
+    if (contrast != 0f) {
+        matrices.add(com.glassedit.util.ColorMatrixMath.contrast(1f + contrast * 0.6f))
+    }
+    if (saturation != 0f) {
+        matrices.add(com.glassedit.util.ColorMatrixMath.saturation((1f + saturation).coerceAtLeast(0f)))
+    }
+    if (temperature != 0f) {
+        matrices.add(
+            com.glassedit.util.ColorMatrixMath.rgbScale(
+                r = (1f + temperature * 0.18f).coerceAtLeast(0.5f),
+                g = 1f,
+                b = (1f - temperature * 0.18f).coerceAtLeast(0.5f),
+            )
+        )
+    }
+    if (tint != 0f) {
+        matrices.add(
+            com.glassedit.util.ColorMatrixMath.rgbScale(
+                r = (1f + tint * 0.10f).coerceAtLeast(0.5f),
+                g = (1f - tint * 0.15f).coerceAtLeast(0.5f),
+                b = (1f + tint * 0.10f).coerceAtLeast(0.5f),
+            )
+        )
+    }
+    if (filter.id != "original") {
+        matrices.add(FilterLibrary.combineChain(listOf(filter)))
+    }
+    if (matrices.isEmpty()) return null
+    return ColorFilter.colorMatrix(ColorMatrix(com.glassedit.util.ColorMatrixMath.chain(matrices)))
 }
 
 private fun formatBytes(bytes: Long): String {
