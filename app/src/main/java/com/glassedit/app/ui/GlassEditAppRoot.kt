@@ -94,7 +94,9 @@ import com.glassedit.app.processing.utility.PaletteExtractor
 import com.glassedit.app.processing.utility.ShadowRemovalProcessor
 import com.glassedit.app.processing.utility.SignatureRenderer
 import com.glassedit.app.processing.utility.SignatureStroke
+import com.glassedit.app.processing.utility.A4IdPrintRenderer
 import com.glassedit.app.processing.utility.FreehandDrawStroke
+import com.glassedit.app.processing.utility.IdCardPlacement
 import com.glassedit.app.processing.utility.RetouchProcessor
 import com.glassedit.app.processing.utility.TableAndDrawRenderer
 import com.glassedit.app.processing.utility.TableSpec
@@ -107,6 +109,7 @@ import com.glassedit.app.ui.editor.CollageEditorCanvas
 import com.glassedit.app.ui.editor.CompareImageView
 import com.glassedit.app.ui.editor.CropZoomCanvas
 import com.glassedit.app.ui.editor.CutMergePreviewCanvas
+import com.glassedit.app.ui.editor.A4IdPrintCanvas
 import com.glassedit.app.ui.editor.DrawImageCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -521,6 +524,17 @@ fun GlassEditAppRoot(
                 var drawStickerColorName by remember(tool.id) { mutableStateOf("White") }
                 var drawSticker by remember(tool.id) { mutableStateOf(TextStickerSpec(text = "")) }
 
+                // Blank A4 ID Card Print tool (Front & Back at top of A4)
+                var idFrontUri by remember(tool.id) { mutableStateOf<Uri?>(null) }
+                var idFrontBmp by remember(tool.id) { mutableStateOf<Bitmap?>(null) }
+                var idBackUri by remember(tool.id) { mutableStateOf<Uri?>(null) }
+                var idBackBmp by remember(tool.id) { mutableStateOf<Bitmap?>(null) }
+                var idFrontPlacement by remember(tool.id) { mutableStateOf(IdCardPlacement.DEFAULT_FRONT) }
+                var idBackPlacement by remember(tool.id) { mutableStateOf(IdCardPlacement.DEFAULT_BACK) }
+                var a4Mode by remember(tool.id) { mutableStateOf("zoom") }
+                var a4ExportPdf by remember(tool.id) { mutableStateOf(true) }
+                var a4PickingSide by remember(tool.id) { mutableStateOf("front") }
+
                 // Photo Retouch tool
                 var retouchSmooth by remember(tool.id) { mutableFloatStateOf(0f) }
                 var retouchWhiten by remember(tool.id) { mutableFloatStateOf(0f) }
@@ -632,6 +646,18 @@ fun GlassEditAppRoot(
                                     sigLayerUri = uri
                                     sigPlaceMode = true
                                     toast = "Imported transparent signature"
+                                } else if (tool.id == "a4_id_print") {
+                                    if (a4PickingSide == "back") {
+                                        idBackUri = uri
+                                        idBackBmp = bmp
+                                        a4Mode = "back"
+                                        toast = "Loaded Back ID — zoom A4 or drag to position"
+                                    } else {
+                                        idFrontUri = uri
+                                        idFrontBmp = bmp
+                                        a4Mode = "front"
+                                        toast = "Loaded Front ID — zoom A4 or drag to position"
+                                    }
                                 } else if (tool.id == "stamp_editor") {
                                     stampOverlay = LayerObject(
                                         id = "stamp_${System.currentTimeMillis()}",
@@ -863,6 +889,7 @@ fun GlassEditAppRoot(
                     "compress", "convert" -> quality != 82f || selectedFormat != OutputFormat.JPEG
                     "watermark" -> watermarkText != "Croply" || watermarkAlpha != 165f || wmZoom > 1.02f
                     "draw" -> drawStrokes.isNotEmpty() || bitmapUndoStack.isNotEmpty()
+                    "a4_id_print" -> idFrontPlacement != IdCardPlacement.DEFAULT_FRONT || idBackPlacement != IdCardPlacement.DEFAULT_BACK
                     else -> bitmapUndoStack.isNotEmpty()
                 }
 
@@ -948,6 +975,11 @@ fun GlassEditAppRoot(
                                 toast = "Undid last edit"
                             }
                         }
+                        "a4_id_print" -> {
+                            idFrontPlacement = IdCardPlacement.DEFAULT_FRONT
+                            idBackPlacement = IdCardPlacement.DEFAULT_BACK
+                            toast = "Reset ID card positions to top of A4"
+                        }
                         else -> {
                             if (bitmapUndoStack.isNotEmpty()) {
                                 workingBitmap = bitmapUndoStack.removeAt(bitmapUndoStack.lastIndex)
@@ -966,6 +998,7 @@ fun GlassEditAppRoot(
                     "signature" -> sigStrokes.isNotEmpty() || (sigPlaceMode && previewBitmap != null && sigLayer != null)
                     "layers" -> previewBitmap != null || layerObjects.isNotEmpty()
                     "draw" -> previewBitmap != null
+                    "a4_id_print" -> idFrontBmp != null || idBackBmp != null
                     "retouch" -> workingBitmap != null || previewBitmap != null
                     "stamp_editor" -> workingBitmap != null || stampOverlay != null
                     else -> workingBitmap != null
@@ -1355,6 +1388,37 @@ fun GlassEditAppRoot(
                                         }
                                     }
 
+                                    "a4_id_print" -> {
+                                        val appResolver = context.applicationContext.contentResolver
+                                        val fullFront = idFrontUri?.let { ImageIO.decodeFull(appResolver, it) }
+                                        val fullBack = idBackUri?.let { ImageIO.decodeFull(appResolver, it) }
+                                        try {
+                                            val pageBmp = A4IdPrintRenderer.render(
+                                                frontBitmap = fullFront ?: idFrontBmp,
+                                                frontPlacement = idFrontPlacement,
+                                                backBitmap = fullBack ?: idBackBmp,
+                                                backPlacement = idBackPlacement,
+                                            )
+                                            try {
+                                                val ts = System.currentTimeMillis()
+                                                if (a4ExportPdf) {
+                                                    val pdfBytes = PdfExporter.exportExactA4Pdf(pageBmp)
+                                                    val res = outputProvider.writeBytes("Croply_A4_ID_${ts}.pdf", "application/pdf", pdfBytes)
+                                                    toast = saveToastMessage(res, outputProvider.displayPath)
+                                                } else {
+                                                    val pngBytes = ImageIO.encodeClean(pageBmp, OutputFormat.PNG, quality = 100, cacheDir = context.applicationContext.cacheDir)
+                                                    val res = outputProvider.writeBytes("Croply_A4_ID_${ts}.png", OutputFormat.PNG.mimeType, pngBytes)
+                                                    toast = saveToastMessage(res, outputProvider.displayPath)
+                                                }
+                                            } finally {
+                                                if (!pageBmp.isRecycled) pageBmp.recycle()
+                                            }
+                                        } finally {
+                                            if (fullFront != null && fullFront !== idFrontBmp && !fullFront.isRecycled) fullFront.recycle()
+                                            if (fullBack != null && fullBack !== idBackBmp && !fullBack.isRecycled) fullBack.recycle()
+                                        }
+                                    }
+
                                     "retouch" -> {
                                         val appResolver = context.applicationContext.contentResolver
                                         val fullSrc = selectedUri?.let { ImageIO.decodeFull(appResolver, it) }
@@ -1465,6 +1529,8 @@ fun GlassEditAppRoot(
                                         }
                                     }
                                 }
+                            } catch (ce: kotlinx.coroutines.CancellationException) {
+                                throw ce
                             } catch (e: Throwable) {
                                 toast = "Error: ${e.message ?: "Failed"}"
                             } finally {
@@ -2448,7 +2514,6 @@ fun GlassEditAppRoot(
                                                             if (rects.isEmpty()) {
                                                                 toast = "No text detected — try Manual Brush"
                                                             } else {
-                                                                pushBitmapUndo(src)
                                                                 val activeKw = when {
                                                                     isEraser -> eraseKeyword.trim()
                                                                     isHighlight -> highlightKeyword.trim()
@@ -2458,6 +2523,7 @@ fun GlassEditAppRoot(
                                                                 if (!kwMatched) {
                                                                     toast = "No match found for '$activeKw'"
                                                                 } else {
+                                                                    pushBitmapUndo(src)
                                                                     workingBitmap = when {
                                                                         isEraser -> if (activeKw.isNotEmpty()) {
                                                                             TextPrivacyProcessor.eraseByKeyword(src, res.blocks, activeKw)
@@ -2908,6 +2974,7 @@ fun GlassEditAppRoot(
                                     val activeStickerColor = drawColors.firstOrNull { it.first == drawStickerColorName }?.second ?: AndroidColor.WHITE
                                     ScrollablePillRow {
                                         GlassChip("Freehand Draw", drawSubTab == "freehand", { drawSubTab = "freehand" })
+                                        GlassChip("Transparent Brush", drawSubTab == "eraser", { drawSubTab = "eraser" })
                                         GlassChip("Text Sticker", drawSubTab == "sticker", { drawSubTab = "sticker" })
                                     }
                                     (workingBitmap ?: previewBitmap)?.let { bmp ->
@@ -2917,6 +2984,7 @@ fun GlassEditAppRoot(
                                             activeColorArgb = activeDrawColor,
                                             activeWidthNorm = drawWidth,
                                             activeAlpha = drawAlpha,
+                                            activeIsEraser = drawSubTab == "eraser",
                                             height = 270.dp,
                                             textSticker = drawSticker.copy(text = drawStickerText, colorArgb = activeStickerColor),
                                             textStickerMode = drawSubTab == "sticker",
@@ -2958,22 +3026,104 @@ fun GlassEditAppRoot(
                                                 })
                                             }
                                         } else {
-                                            ScrollablePillRow {
-                                                drawColors.forEach { (name, _) ->
-                                                    GlassChip(name, drawColorName == name, { drawColorName = name })
+                                            if (drawSubTab == "eraser") {
+                                                Text(
+                                                    "Transparent Brush — drag over objects to erase them to transparent pixels (saved as PNG).",
+                                                    fontSize = 11.sp,
+                                                    color = palette.secondaryInk,
+                                                )
+                                            } else {
+                                                ScrollablePillRow {
+                                                    drawColors.forEach { (name, _) ->
+                                                        GlassChip(name, drawColorName == name, { drawColorName = name })
+                                                    }
                                                 }
                                             }
                                             Spacer(Modifier.height(6.dp))
                                             Text("Brush size: ${(drawWidth * 1000).toInt()}", fontSize = 12.sp, color = palette.primaryInk)
-                                            Slider(value = drawWidth, onValueChange = { drawWidth = it }, valueRange = 0.004f..0.06f)
-                                            Text("Opacity: ${(drawAlpha * 100).toInt()}%", fontSize = 12.sp, color = palette.primaryInk)
-                                            Slider(value = drawAlpha, onValueChange = { drawAlpha = it }, valueRange = 0.15f..1f)
+                                            Slider(value = drawWidth, onValueChange = { drawWidth = it }, valueRange = 0.004f..0.08f)
+                                            if (drawSubTab != "eraser") {
+                                                Text("Opacity: ${(drawAlpha * 100).toInt()}%", fontSize = 12.sp, color = palette.primaryInk)
+                                                Slider(value = drawAlpha, onValueChange = { drawAlpha = it }, valueRange = 0.15f..1f)
+                                            }
                                             Spacer(Modifier.height(6.dp))
                                             ScrollablePillRow {
                                                 GlassPill("Undo Stroke", onClick = {
                                                     if (drawStrokes.isNotEmpty()) drawStrokes.removeAt(drawStrokes.lastIndex)
                                                 })
                                                 GlassPill("Clear All", onClick = { drawStrokes.clear() })
+                                            }
+                                        }
+                                    }
+                                }
+
+                                "a4_id_print" -> {
+                                    A4IdPrintCanvas(
+                                        frontBitmap = idFrontBmp,
+                                        frontPlacement = idFrontPlacement,
+                                        onFrontPlacementChange = { idFrontPlacement = it },
+                                        backBitmap = idBackBmp,
+                                        backPlacement = idBackPlacement,
+                                        onBackPlacementChange = { idBackPlacement = it },
+                                        activeMode = a4Mode,
+                                        onActiveModeChange = { a4Mode = it },
+                                        height = 370.dp,
+                                    )
+                                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                                        Text(
+                                            "Blank A4 page (210 × 297 mm). Add Front & Back ID images at the top, then pinch to zoom A4 for exact placement.",
+                                            fontSize = 11.sp,
+                                            color = palette.secondaryInk,
+                                        )
+                                        Spacer(Modifier.height(8.dp))
+                                        ScrollablePillRow {
+                                            GlassPill(
+                                                text = if (idFrontBmp == null) "Add Front ID" else "Change Front ID",
+                                                onClick = {
+                                                    a4PickingSide = "front"
+                                                    layerPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                                },
+                                            )
+                                            GlassPill(
+                                                text = if (idBackBmp == null) "Add Back ID" else "Change Back ID",
+                                                onClick = {
+                                                    a4PickingSide = "back"
+                                                    layerPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                                },
+                                            )
+                                        }
+                                        Spacer(Modifier.height(8.dp))
+                                        ScrollablePillRow {
+                                            GlassChip("Save as PDF (Cyber Print)", a4ExportPdf, { a4ExportPdf = true })
+                                            GlassChip("Save as PNG (300 DPI)", !a4ExportPdf, { a4ExportPdf = false })
+                                        }
+                                        if (a4Mode == "front" && idFrontBmp != null) {
+                                            Spacer(Modifier.height(8.dp))
+                                            Text("Front ID width: ${(idFrontPlacement.widthNorm * 210f).toInt()} mm · Rot: ${idFrontPlacement.rotationDegrees.toInt()}°", fontSize = 11.sp, color = palette.primaryInk)
+                                            Slider(
+                                                value = idFrontPlacement.widthNorm,
+                                                onValueChange = { idFrontPlacement = idFrontPlacement.copy(widthNorm = it) },
+                                                valueRange = 0.20f..0.85f,
+                                            )
+                                            ScrollablePillRow {
+                                                GlassPill("Rotate 90°", onClick = {
+                                                    idFrontPlacement = idFrontPlacement.copy(rotationDegrees = (idFrontPlacement.rotationDegrees + 90f) % 360f)
+                                                })
+                                                GlassPill("Reset Top Left", onClick = { idFrontPlacement = IdCardPlacement.DEFAULT_FRONT })
+                                            }
+                                        } else if (a4Mode == "back" && idBackBmp != null) {
+                                            Spacer(Modifier.height(8.dp))
+                                            Text("Back ID width: ${(idBackPlacement.widthNorm * 210f).toInt()} mm · Rot: ${idBackPlacement.rotationDegrees.toInt()}°", fontSize = 11.sp, color = palette.primaryInk)
+                                            Slider(
+                                                value = idBackPlacement.widthNorm,
+                                                onValueChange = { idBackPlacement = idBackPlacement.copy(widthNorm = it) },
+                                                valueRange = 0.20f..0.85f,
+                                            )
+                                            ScrollablePillRow {
+                                                GlassPill("Rotate 90°", onClick = {
+                                                    idBackPlacement = idBackPlacement.copy(rotationDegrees = (idBackPlacement.rotationDegrees + 90f) % 360f)
+                                                })
+                                                GlassPill("Reset Top Right", onClick = { idBackPlacement = IdCardPlacement.DEFAULT_BACK })
                                             }
                                         }
                                     }

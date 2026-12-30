@@ -100,8 +100,15 @@ class OcrEngine {
     }
 
     private fun buildEnhancedCopy(src: Bitmap, scale: Float): Bitmap {
-        val tw = (src.width * scale).toInt().coerceIn(src.width, 2600)
-        val th = (src.height * scale).toInt().coerceIn(src.height, 2600)
+        val maxDim = 2600
+        val longest = maxOf(src.width, src.height).coerceAtLeast(1)
+        val safeScale = if (longest > maxDim) {
+            maxDim.toFloat() / longest
+        } else {
+            scale.coerceAtMost(maxDim.toFloat() / longest)
+        }
+        val tw = (src.width * safeScale).toInt().coerceIn(1, maxDim)
+        val th = (src.height * safeScale).toInt().coerceIn(1, maxDim)
         val out = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888)
         val c = Canvas(out)
         val cm = ColorMatrix(

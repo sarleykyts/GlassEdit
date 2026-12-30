@@ -5,6 +5,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -14,6 +16,7 @@ data class FreehandDrawStroke(
     val colorArgb: Int,
     val widthNorm: Float,
     val alpha: Float = 1f,
+    val isEraser: Boolean = false,
 )
 
 data class TextStickerSpec(
@@ -58,10 +61,17 @@ object TableAndDrawRenderer {
             strokeJoin = Paint.Join.ROUND
             isDither = true
         }
+        val eraserXfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
         for (s in strokes) {
             if (s.points.isEmpty()) continue
-            val a = (s.alpha * 255f).toInt().coerceIn(10, 255)
-            paint.color = Color.argb(a, Color.red(s.colorArgb), Color.green(s.colorArgb), Color.blue(s.colorArgb))
+            if (s.isEraser) {
+                paint.xfermode = eraserXfermode
+                paint.color = Color.TRANSPARENT
+            } else {
+                paint.xfermode = null
+                val a = (s.alpha * 255f).toInt().coerceIn(10, 255)
+                paint.color = Color.argb(a, Color.red(s.colorArgb), Color.green(s.colorArgb), Color.blue(s.colorArgb))
+            }
             val wPx = (s.widthNorm * minDim).coerceAtLeast(3f)
             paint.strokeWidth = wPx
             if (s.points.size == 1) {

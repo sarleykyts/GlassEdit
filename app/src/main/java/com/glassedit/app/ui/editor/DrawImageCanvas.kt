@@ -29,7 +29,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -62,6 +65,7 @@ fun DrawImageCanvas(
     activeColorArgb: Int,
     activeWidthNorm: Float,
     activeAlpha: Float,
+    activeIsEraser: Boolean = false,
     modifier: Modifier = Modifier,
     height: Dp = 260.dp,
     textSticker: TextStickerSpec? = null,
@@ -82,6 +86,7 @@ fun DrawImageCanvas(
     val latestColor by rememberUpdatedState(activeColorArgb)
     val latestWidth by rememberUpdatedState(activeWidthNorm)
     val latestAlpha by rememberUpdatedState(activeAlpha)
+    val latestIsEraser by rememberUpdatedState(activeIsEraser)
     val latestBoxSize by rememberUpdatedState(boxSize)
     val latestSticker by rememberUpdatedState(textSticker)
     val latestStickerCb by rememberUpdatedState(onTextStickerChange)
@@ -182,6 +187,7 @@ fun DrawImageCanvas(
                                         colorArgb = latestColor,
                                         widthNorm = latestWidth,
                                         alpha = latestAlpha,
+                                        isEraser = latestIsEraser,
                                     )
                                 )
                                 activeStrokePoints.clear()
@@ -200,13 +206,7 @@ fun DrawImageCanvas(
                         translationY = panYNorm * size.height
                     },
             ) {
-                val drawImgBmp = remember(bitmap) { bitmap.asImageBitmap() }
-                Image(
-                    bitmap = drawImgBmp,
-                    contentDescription = "Draw canvas",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize(),
-                )
+                // Checkerboard backdrop visible wherever the Transparent Brush erases pixels
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val fit = GeometryMath.computeFitTransform(
                         bitmap.width.toFloat(),
@@ -214,57 +214,108 @@ fun DrawImageCanvas(
                         size.width,
                         size.height,
                     )
-                    val minDim = minOf(fit.drawnWidth, fit.drawnHeight)
-                    fun drawPts(pts: List<Pair<Float, Float>>, colorArgb: Int, widthNorm: Float, alpha: Float) {
-                        if (pts.isEmpty()) return
-                        if (pts.size == 1) {
-                            val x = fit.offsetX + pts[0].first * fit.drawnWidth
-                            val y = fit.offsetY + pts[0].second * fit.drawnHeight
-                            drawCircle(
-                                color = Color(colorArgb).copy(alpha = alpha),
-                                radius = (widthNorm * minDim * 0.5f).coerceAtLeast(2f),
-                                center = Offset(x, y),
-                            )
-                        } else {
-                            val path = Path()
-                            val x0 = fit.offsetX + pts[0].first * fit.drawnWidth
-                            val y0 = fit.offsetY + pts[0].second * fit.drawnHeight
-                            path.moveTo(x0, y0)
-                            if (pts.size == 2) {
-                                val x1 = fit.offsetX + pts[1].first * fit.drawnWidth
-                                val y1 = fit.offsetY + pts[1].second * fit.drawnHeight
-                                path.lineTo(x1, y1)
-                            } else {
-                                for (i in 1 until pts.size) {
-                                    val px = fit.offsetX + pts[i - 1].first * fit.drawnWidth
-                                    val py = fit.offsetY + pts[i - 1].second * fit.drawnHeight
-                                    val cx = fit.offsetX + pts[i].first * fit.drawnWidth
-                                    val cy = fit.offsetY + pts[i].second * fit.drawnHeight
-                                    path.quadraticTo(px, py, (px + cx) * 0.5f, (py + cy) * 0.5f)
-                                }
-                                val last = pts.last()
-                                path.lineTo(
-                                    fit.offsetX + last.first * fit.drawnWidth,
-                                    fit.offsetY + last.second * fit.drawnHeight,
+                    val tile = 14f
+                    val cols = ((fit.drawnWidth + tile - 1f) / tile).toInt().coerceAtLeast(1)
+                    val rows = ((fit.drawnHeight + tile - 1f) / tile).toInt().coerceAtLeast(1)
+                    val cLight = Color(0xFFD6DCE5)
+                    val cDark = Color(0xFF9AA4B2)
+                    for (r in 0 until rows) {
+                        for (c in 0 until cols) {
+                            val left = fit.offsetX + c * tile
+                            val top = fit.offsetY + r * tile
+                            val w = minOf(tile, fit.offsetX + fit.drawnWidth - left)
+                            val h = minOf(tile, fit.offsetY + fit.drawnHeight - top)
+                            if (w > 0f && h > 0f) {
+                                drawRect(
+                                    color = if ((r + c) % 2 == 0) cLight else cDark,
+                                    topLeft = Offset(left, top),
+                                    size = Size(w, h),
                                 )
                             }
-                            drawPath(
-                                path = path,
-                                color = Color(colorArgb).copy(alpha = alpha),
-                                style = Stroke(
-                                    width = (widthNorm * minDim).coerceAtLeast(2f),
-                                    cap = StrokeCap.Round,
-                                    join = StrokeJoin.Round,
-                                ),
-                            )
                         }
                     }
+                }
+                val drawImgBmp = remember(bitmap) { bitmap.asImageBitmap() }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen },
+                ) {
+                    Image(
+                        bitmap = drawImgBmp,
+                        contentDescription = "Draw canvas",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val fit = GeometryMath.computeFitTransform(
+                            bitmap.width.toFloat(),
+                            bitmap.height.toFloat(),
+                            size.width,
+                            size.height,
+                        )
+                        val minDim = minOf(fit.drawnWidth, fit.drawnHeight)
+                        fun drawPts(
+                            pts: List<Pair<Float, Float>>,
+                            colorArgb: Int,
+                            widthNorm: Float,
+                            alpha: Float,
+                            isEraser: Boolean,
+                        ) {
+                            if (pts.isEmpty()) return
+                            val blendMode = if (isEraser) BlendMode.Clear else BlendMode.SrcOver
+                            val drawColor = if (isEraser) Color.Transparent else Color(colorArgb).copy(alpha = alpha)
+                            if (pts.size == 1) {
+                                val x = fit.offsetX + pts[0].first * fit.drawnWidth
+                                val y = fit.offsetY + pts[0].second * fit.drawnHeight
+                                drawCircle(
+                                    color = drawColor,
+                                    radius = (widthNorm * minDim * 0.5f).coerceAtLeast(2f),
+                                    center = Offset(x, y),
+                                    blendMode = blendMode,
+                                )
+                            } else {
+                                val path = Path()
+                                val x0 = fit.offsetX + pts[0].first * fit.drawnWidth
+                                val y0 = fit.offsetY + pts[0].second * fit.drawnHeight
+                                path.moveTo(x0, y0)
+                                if (pts.size == 2) {
+                                    val x1 = fit.offsetX + pts[1].first * fit.drawnWidth
+                                    val y1 = fit.offsetY + pts[1].second * fit.drawnHeight
+                                    path.lineTo(x1, y1)
+                                } else {
+                                    for (i in 1 until pts.size) {
+                                        val px = fit.offsetX + pts[i - 1].first * fit.drawnWidth
+                                        val py = fit.offsetY + pts[i - 1].second * fit.drawnHeight
+                                        val cx = fit.offsetX + pts[i].first * fit.drawnWidth
+                                        val cy = fit.offsetY + pts[i].second * fit.drawnHeight
+                                        path.quadraticTo(px, py, (px + cx) * 0.5f, (py + cy) * 0.5f)
+                                    }
+                                    val last = pts.last()
+                                    path.lineTo(
+                                        fit.offsetX + last.first * fit.drawnWidth,
+                                        fit.offsetY + last.second * fit.drawnHeight,
+                                    )
+                                }
+                                drawPath(
+                                    path = path,
+                                    color = drawColor,
+                                    style = Stroke(
+                                        width = (widthNorm * minDim).coerceAtLeast(2f),
+                                        cap = StrokeCap.Round,
+                                        join = StrokeJoin.Round,
+                                    ),
+                                    blendMode = blendMode,
+                                )
+                            }
+                        }
 
-                    strokes.forEach { s ->
-                        drawPts(s.points, s.colorArgb, s.widthNorm, s.alpha)
-                    }
-                    if (activeStrokePoints.isNotEmpty()) {
-                        drawPts(activeStrokePoints, activeColorArgb, activeWidthNorm, activeAlpha)
+                        strokes.forEach { s ->
+                            drawPts(s.points, s.colorArgb, s.widthNorm, s.alpha, s.isEraser)
+                        }
+                        if (activeStrokePoints.isNotEmpty()) {
+                            drawPts(activeStrokePoints, activeColorArgb, activeWidthNorm, activeAlpha, activeIsEraser)
+                        }
                     }
                 }
 

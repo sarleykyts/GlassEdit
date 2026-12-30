@@ -46,6 +46,30 @@ object PdfExporter {
         }
     }
 
+    /**
+     * Exports a single bitmap onto an exact ISO A4 page (595 x 842 pt = 210 x 297 mm)
+     * so cyber cafe printing at 100% scale keeps physical ID card sizes accurate.
+     */
+    suspend fun exportExactA4Pdf(bitmap: Bitmap): ByteArray = withContext(Dispatchers.Default) {
+        val pdf = PdfDocument()
+        try {
+            val pageW = 595
+            val pageH = 842
+            val pageInfo = PdfDocument.PageInfo.Builder(pageW, pageH, 1).create()
+            val page = pdf.startPage(pageInfo)
+            val canvas = page.canvas
+            val dst = android.graphics.Rect(0, 0, pageW, pageH)
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
+            canvas.drawBitmap(bitmap, null, dst, paint)
+            pdf.finishPage(page)
+            val out = ByteArrayOutputStream()
+            pdf.writeTo(out)
+            out.toByteArray()
+        } finally {
+            pdf.close()
+        }
+    }
+
     suspend fun exportStreamingToPdf(
         count: Int,
         bitmapProvider: suspend (Int) -> Bitmap,

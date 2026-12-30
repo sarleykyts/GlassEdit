@@ -92,7 +92,7 @@ object RetouchProcessor {
                         val nr = (cr * (1f - k) + ar * k).roundToInt().coerceIn(0, 255)
                         val ng = (cg * (1f - k) + ag * k).roundToInt().coerceIn(0, 255)
                         val nb = (cb * (1f - k) + ab * k).roundToInt().coerceIn(0, 255)
-                        out[idx] = (0xFF shl 24) or (nr shl 16) or (ng shl 8) or nb
+                        out[idx] = (c and 0xFF000000.toInt()) or (nr shl 16) or (ng shl 8) or nb
                     }
                 }
             }
@@ -130,7 +130,7 @@ object RetouchProcessor {
                         val nr = (cr * (1f - smooth * 0.72f) + ar * smooth * 0.72f).roundToInt().coerceIn(0, 255)
                         val ng = (cg * (1f - smooth * 0.72f) + ag * smooth * 0.72f).roundToInt().coerceIn(0, 255)
                         val nb = (cb * (1f - smooth * 0.72f) + ab * smooth * 0.72f).roundToInt().coerceIn(0, 255)
-                        out[idx] = (0xFF shl 24) or (nr shl 16) or (ng shl 8) or nb
+                        out[idx] = (c and 0xFF000000.toInt()) or (nr shl 16) or (ng shl 8) or nb
                     }
                 }
             }
@@ -170,7 +170,7 @@ object RetouchProcessor {
                 b = ((b - 128f) * contrast + 128f - boost * 2f).roundToInt().coerceIn(0, 255)
             }
 
-            out[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+            out[i] = (p and 0xFF000000.toInt()) or (r shl 16) or (g shl 8) or b
         }
         if (safe !== source && !safe.isRecycled) safe.recycle()
         Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888)

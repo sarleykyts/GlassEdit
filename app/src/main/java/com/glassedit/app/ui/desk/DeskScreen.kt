@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ColorLens
@@ -288,6 +289,7 @@ private fun toolIconFor(id: String): ImageVector = when (id) {
     "text_highlight" -> Icons.Rounded.Highlight
     "layers" -> Icons.Rounded.Layers
     "draw" -> Icons.Rounded.Brush
+    "a4_id_print" -> Icons.Rounded.Badge
     "retouch" -> Icons.Rounded.FaceRetouchingNatural
     "signature" -> Icons.Rounded.Draw
     "stamp_editor" -> Icons.Rounded.Approval
