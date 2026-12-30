@@ -534,6 +534,8 @@ fun GlassEditAppRoot(
                 var a4Mode by remember(tool.id) { mutableStateOf("zoom") }
                 var a4ExportPdf by remember(tool.id) { mutableStateOf(true) }
                 var a4PickingSide by remember(tool.id) { mutableStateOf("front") }
+                var a4Copies by remember(tool.id) { mutableIntStateOf(1) }
+                var a4CutBorder by remember(tool.id) { mutableStateOf(false) }
 
                 // Photo Retouch tool
                 var retouchSmooth by remember(tool.id) { mutableFloatStateOf(0f) }
@@ -1398,6 +1400,8 @@ fun GlassEditAppRoot(
                                                 frontPlacement = idFrontPlacement,
                                                 backBitmap = fullBack ?: idBackBmp,
                                                 backPlacement = idBackPlacement,
+                                                pairs = a4Copies,
+                                                drawCutBorder = a4CutBorder,
                                             )
                                             try {
                                                 val ts = System.currentTimeMillis()
@@ -3067,11 +3071,13 @@ fun GlassEditAppRoot(
                                         onBackPlacementChange = { idBackPlacement = it },
                                         activeMode = a4Mode,
                                         onActiveModeChange = { a4Mode = it },
+                                        pairs = a4Copies,
+                                        drawCutBorder = a4CutBorder,
                                         height = 370.dp,
                                     )
                                     GlassCard(modifier = Modifier.fillMaxWidth()) {
                                         Text(
-                                            "Blank A4 page (210 × 297 mm). Add Front & Back ID images at the top, then pinch to zoom A4 for exact placement.",
+                                            "Blank A4 page (210 × 297 mm). Add Front & Back IDs, pinch to zoom up to 5×, and drag or nudge for millimeter-accurate cyber printing.",
                                             fontSize = 11.sp,
                                             color = palette.secondaryInk,
                                         )
@@ -3093,37 +3099,78 @@ fun GlassEditAppRoot(
                                             )
                                         }
                                         Spacer(Modifier.height(8.dp))
+                                        Text("Layout & Copies", fontSize = 11.sp, color = palette.secondaryInk)
+                                        Spacer(Modifier.height(4.dp))
                                         ScrollablePillRow {
-                                            GlassChip("Save as PDF (Cyber Print)", a4ExportPdf, { a4ExportPdf = true })
-                                            GlassChip("Save as PNG (300 DPI)", !a4ExportPdf, { a4ExportPdf = false })
+                                            GlassPill("Top Side-by-Side", onClick = {
+                                                idFrontPlacement = IdCardPlacement.DEFAULT_FRONT
+                                                idBackPlacement = IdCardPlacement.DEFAULT_BACK
+                                            })
+                                            GlassPill("Top Stacked", onClick = {
+                                                idFrontPlacement = IdCardPlacement.STACKED_FRONT
+                                                idBackPlacement = IdCardPlacement.STACKED_BACK
+                                            })
+                                            GlassChip("1 Pair", a4Copies == 1, { a4Copies = 1 })
+                                            GlassChip("2 Pairs", a4Copies == 2, { a4Copies = 2 })
+                                            GlassChip("3 Pairs", a4Copies == 3, { a4Copies = 3 })
+                                            GlassChip("Cut Border", a4CutBorder, { a4CutBorder = !a4CutBorder })
                                         }
-                                        if (a4Mode == "front" && idFrontBmp != null) {
-                                            Spacer(Modifier.height(8.dp))
-                                            Text("Front ID width: ${(idFrontPlacement.widthNorm * 210f).toInt()} mm · Rot: ${idFrontPlacement.rotationDegrees.toInt()}°", fontSize = 11.sp, color = palette.primaryInk)
-                                            Slider(
-                                                value = idFrontPlacement.widthNorm,
-                                                onValueChange = { idFrontPlacement = idFrontPlacement.copy(widthNorm = it) },
-                                                valueRange = 0.20f..0.85f,
-                                            )
-                                            ScrollablePillRow {
-                                                GlassPill("Rotate 90°", onClick = {
-                                                    idFrontPlacement = idFrontPlacement.copy(rotationDegrees = (idFrontPlacement.rotationDegrees + 90f) % 360f)
-                                                })
-                                                GlassPill("Reset Top Left", onClick = { idFrontPlacement = IdCardPlacement.DEFAULT_FRONT })
+                                        Spacer(Modifier.height(8.dp))
+                                        Text("Card Size Presets", fontSize = 11.sp, color = palette.secondaryInk)
+                                        Spacer(Modifier.height(4.dp))
+                                        ScrollablePillRow {
+                                            GlassPill("Standard (86 mm)", onClick = {
+                                                idFrontPlacement = idFrontPlacement.copy(widthNorm = 0.408f)
+                                                idBackPlacement = idBackPlacement.copy(widthNorm = 0.408f)
+                                            })
+                                            GlassPill("1.25× (107 mm)", onClick = {
+                                                idFrontPlacement = idFrontPlacement.copy(widthNorm = 0.510f)
+                                                idBackPlacement = idBackPlacement.copy(widthNorm = 0.510f)
+                                            })
+                                            GlassPill("1.5× (128 mm)", onClick = {
+                                                idFrontPlacement = idFrontPlacement.copy(widthNorm = 0.610f)
+                                                idBackPlacement = idBackPlacement.copy(widthNorm = 0.610f)
+                                            })
+                                        }
+                                        Spacer(Modifier.height(8.dp))
+                                        ScrollablePillRow {
+                                            GlassChip("PDF (Exact A4)", a4ExportPdf, { a4ExportPdf = true })
+                                            GlassChip("PNG (300 DPI)", !a4ExportPdf, { a4ExportPdf = false })
+                                        }
+                                        val activeIsFront = a4Mode == "front"
+                                        val activeIsBack = a4Mode == "back"
+                                        if ((activeIsFront && idFrontBmp != null) || (activeIsBack && idBackBmp != null)) {
+                                            val cur = if (activeIsFront) idFrontPlacement else idBackPlacement
+                                            val updateCur: (IdCardPlacement) -> Unit = { next ->
+                                                if (activeIsFront) idFrontPlacement = next else idBackPlacement = next
                                             }
-                                        } else if (a4Mode == "back" && idBackBmp != null) {
+                                            val dxMm = 1f / A4IdPrintRenderer.A4_WIDTH_MM
+                                            val dyMm = 1f / A4IdPrintRenderer.A4_HEIGHT_MM
                                             Spacer(Modifier.height(8.dp))
-                                            Text("Back ID width: ${(idBackPlacement.widthNorm * 210f).toInt()} mm · Rot: ${idBackPlacement.rotationDegrees.toInt()}°", fontSize = 11.sp, color = palette.primaryInk)
+                                            Text(
+                                                "${if (activeIsFront) "Front" else "Back"} ID · X: ${(cur.xNorm * 210f).toInt()} mm · Y: ${(cur.yNorm * 297f).toInt()} mm · W: ${(cur.widthNorm * 210f).toInt()} mm · ${cur.rotationDegrees.toInt()}°",
+                                                fontSize = 11.sp,
+                                                color = palette.primaryInk,
+                                            )
                                             Slider(
-                                                value = idBackPlacement.widthNorm,
-                                                onValueChange = { idBackPlacement = idBackPlacement.copy(widthNorm = it) },
+                                                value = cur.widthNorm,
+                                                onValueChange = { updateCur(cur.copy(widthNorm = it)) },
                                                 valueRange = 0.20f..0.85f,
                                             )
                                             ScrollablePillRow {
-                                                GlassPill("Rotate 90°", onClick = {
-                                                    idBackPlacement = idBackPlacement.copy(rotationDegrees = (idBackPlacement.rotationDegrees + 90f) % 360f)
+                                                GlassPill("← 1mm", onClick = { updateCur(cur.copy(xNorm = (cur.xNorm - dxMm).coerceIn(0.05f, 0.95f))) })
+                                                GlassPill("→ 1mm", onClick = { updateCur(cur.copy(xNorm = (cur.xNorm + dxMm).coerceIn(0.05f, 0.95f))) })
+                                                GlassPill("↑ 1mm", onClick = { updateCur(cur.copy(yNorm = (cur.yNorm - dyMm).coerceIn(0.04f, 0.96f))) })
+                                                GlassPill("↓ 1mm", onClick = { updateCur(cur.copy(yNorm = (cur.yNorm + dyMm).coerceIn(0.04f, 0.96f))) })
+                                                GlassPill("Rotate 90°", onClick = { updateCur(cur.copy(rotationDegrees = (cur.rotationDegrees + 90f) % 360f)) })
+                                                GlassPill("Match Size", onClick = {
+                                                    idFrontPlacement = idFrontPlacement.copy(widthNorm = cur.widthNorm)
+                                                    idBackPlacement = idBackPlacement.copy(widthNorm = cur.widthNorm)
                                                 })
-                                                GlassPill("Reset Top Right", onClick = { idBackPlacement = IdCardPlacement.DEFAULT_BACK })
+                                                GlassPill("Level Y", onClick = {
+                                                    idFrontPlacement = idFrontPlacement.copy(yNorm = cur.yNorm)
+                                                    idBackPlacement = idBackPlacement.copy(yNorm = cur.yNorm)
+                                                })
                                             }
                                         }
                                     }

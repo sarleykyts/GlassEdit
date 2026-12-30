@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -41,7 +40,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -50,10 +51,14 @@ import com.glassedit.app.processing.utility.A4IdPrintRenderer
 import com.glassedit.app.processing.utility.IdCardPlacement
 import com.glassedit.app.ui.ScrollablePillRow
 import com.glassedit.app.ui.glass.GlassChip
+import kotlin.math.abs
 
 /**
- * Interactive blank white ISO A4 page preview with pinch-to-zoom & pan (1x–5x)
- * and direct finger drag / pinch / twist placement for Front and Back ID card images.
+ * Interactive blank white ISO A4 page preview with:
+ * - Pinch-to-zoom & pan (1x–5x)
+ * - Direct finger drag / pinch / twist placement for Front and Back ID cards
+ * - Magnetic horizontal level snapping with live alignment guide line
+ * - Live preview of duplicate pairs (1–3) and optional scissor-cut border
  */
 @Composable
 fun A4IdPrintCanvas(
@@ -65,13 +70,16 @@ fun A4IdPrintCanvas(
     onBackPlacementChange: (IdCardPlacement) -> Unit,
     activeMode: String, // "zoom" | "front" | "back"
     onActiveModeChange: (String) -> Unit,
+    pairs: Int = 1,
+    drawCutBorder: Boolean = false,
     modifier: Modifier = Modifier,
-    height: Dp = 360.dp,
+    height: Dp = 365.dp,
 ) {
     var pageZoom by remember { mutableFloatStateOf(1f) }
     var pagePanX by remember { mutableFloatStateOf(0f) }
     var pagePanY by remember { mutableFloatStateOf(0f) }
     var pageSize by remember { mutableStateOf(IntSize.Zero) }
+    var showSnapLineY by remember { mutableStateOf<Float?>(null) }
 
     val latestZoom by rememberUpdatedState(pageZoom)
     val latestPanX by rememberUpdatedState(pagePanX)
@@ -85,15 +93,26 @@ fun A4IdPrintCanvas(
 
     val frontImg = remember(frontBitmap) { frontBitmap?.asImageBitmap() }
     val backImg = remember(backBitmap) { backBitmap?.asImageBitmap() }
+    val density = LocalDensity.current
 
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         ScrollablePillRow {
-            GlassChip("Zoom A4 (${String.format("%.1f", pageZoom)}×)", activeMode == "zoom", { onActiveModeChange("zoom") })
+            GlassChip("Zoom A4 (${String.format("%.1f", pageZoom)}×)", activeMode == "zoom", {
+                showSnapLineY = null
+                onActiveModeChange("zoom")
+            })
             GlassChip("Move Front ID", activeMode == "front", { onActiveModeChange("front") })
             GlassChip("Move Back ID", activeMode == "back", { onActiveModeChange("back") })
+            if (pageZoom > 1.02f) {
+                GlassChip("Reset Zoom", false, {
+                    pageZoom = 1f
+                    pagePanX = 0f
+                    pagePanY = 0f
+                })
+            }
         }
 
         Box(
@@ -106,6 +125,7 @@ fun A4IdPrintCanvas(
                     detectTransformGestures { _, pan, zoomChange, rotChange ->
                         when (latestMode) {
                             "zoom" -> {
+                                showSnapLineY = null
                                 val nextZoom = (latestZoom * zoomChange).coerceIn(1f, 5f)
                                 val maxPanX = ((nextZoom - 1f) * latestPageSize.width * 0.55f).coerceAtLeast(0f)
                                 val maxPanY = ((nextZoom - 1f) * latestPageSize.height * 0.55f).coerceAtLeast(0f)
@@ -118,10 +138,19 @@ fun A4IdPrintCanvas(
                                 val ph = latestPageSize.height.toFloat().coerceAtLeast(1f)
                                 val z = latestZoom.coerceAtLeast(1f)
                                 val cur = latestFront
+                                val rawY = (cur.yNorm + pan.y / (ph * z)).coerceIn(0.04f, 0.96f)
+                                // Magnetic snap when horizontally aligned with Back ID
+                                val snappedY = if (abs(rawY - latestBack.yNorm) < 0.008f) {
+                                    showSnapLineY = latestBack.yNorm
+                                    latestBack.yNorm
+                                } else {
+                                    showSnapLineY = null
+                                    rawY
+                                }
                                 latestFrontCb(
                                     cur.copy(
                                         xNorm = (cur.xNorm + pan.x / (pw * z)).coerceIn(0.05f, 0.95f),
-                                        yNorm = (cur.yNorm + pan.y / (ph * z)).coerceIn(0.04f, 0.96f),
+                                        yNorm = snappedY,
                                         widthNorm = (cur.widthNorm * zoomChange).coerceIn(0.14f, 0.92f),
                                         rotationDegrees = cur.rotationDegrees + rotChange,
                                     )
@@ -132,10 +161,18 @@ fun A4IdPrintCanvas(
                                 val ph = latestPageSize.height.toFloat().coerceAtLeast(1f)
                                 val z = latestZoom.coerceAtLeast(1f)
                                 val cur = latestBack
+                                val rawY = (cur.yNorm + pan.y / (ph * z)).coerceIn(0.04f, 0.96f)
+                                val snappedY = if (abs(rawY - latestFront.yNorm) < 0.008f) {
+                                    showSnapLineY = latestFront.yNorm
+                                    latestFront.yNorm
+                                } else {
+                                    showSnapLineY = null
+                                    rawY
+                                }
                                 latestBackCb(
                                     cur.copy(
                                         xNorm = (cur.xNorm + pan.x / (pw * z)).coerceIn(0.05f, 0.95f),
-                                        yNorm = (cur.yNorm + pan.y / (ph * z)).coerceIn(0.04f, 0.96f),
+                                        yNorm = snappedY,
                                         widthNorm = (cur.widthNorm * zoomChange).coerceIn(0.14f, 0.92f),
                                         rotationDegrees = cur.rotationDegrees + rotChange,
                                     )
@@ -162,18 +199,20 @@ fun A4IdPrintCanvas(
                     .background(Color.White)
                     .border(1.dp, Color(0xFFCBD5E1), RoundedCornerShape(3.dp)),
             ) {
-                // Non-printing guide outlines for the top Front & Back ID card slots
+                val safeCount = pairs.coerceIn(1, 3)
+                val step = A4IdPrintRenderer.pairStepNorm(frontPlacement, backPlacement)
+
+                // Non-printing guides & live alignment snap line
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val dash = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
                     val guideColor = Color(0xFF94A3B8)
                     val activeColor = Color(0xFF0284C7)
 
-                    // Top subtle slot guide boxes (front left, back right)
-                    val slotW = size.width * 0.408f
+                    val slotW = size.width * frontPlacement.widthNorm
                     val slotH = slotW * (53.98f / 85.6f)
                     if (frontBitmap == null) {
-                        val fx = size.width * IdCardPlacement.DEFAULT_FRONT.xNorm - slotW * 0.5f
-                        val fy = size.height * IdCardPlacement.DEFAULT_FRONT.yNorm - slotH * 0.5f
+                        val fx = size.width * frontPlacement.xNorm - slotW * 0.5f
+                        val fy = size.height * frontPlacement.yNorm - slotH * 0.5f
                         drawRoundRect(
                             color = if (activeMode == "front") activeColor else guideColor,
                             topLeft = Offset(fx, fy),
@@ -182,105 +221,149 @@ fun A4IdPrintCanvas(
                             style = Stroke(width = 1.6f, pathEffect = dash),
                         )
                     }
+                    val bSlotW = size.width * backPlacement.widthNorm
+                    val bSlotH = bSlotW * (53.98f / 85.6f)
                     if (backBitmap == null) {
-                        val bx = size.width * IdCardPlacement.DEFAULT_BACK.xNorm - slotW * 0.5f
-                        val by = size.height * IdCardPlacement.DEFAULT_BACK.yNorm - slotH * 0.5f
+                        val bx = size.width * backPlacement.xNorm - bSlotW * 0.5f
+                        val by = size.height * backPlacement.yNorm - bSlotH * 0.5f
                         drawRoundRect(
                             color = if (activeMode == "back") activeColor else guideColor,
                             topLeft = Offset(bx, by),
-                            size = Size(slotW, slotH),
+                            size = Size(bSlotW, bSlotH),
                             cornerRadius = CornerRadius(6f, 6f),
                             style = Stroke(width = 1.6f, pathEffect = dash),
                         )
                     }
+
+                    // Show sky-blue horizontal level guide while snapped
+                    showSnapLineY?.let { sy ->
+                        val yPx = sy * size.height
+                        drawLine(
+                            color = Color(0xFF0EA5E9),
+                            start = Offset(0f, yPx),
+                            end = Offset(size.width, yPx),
+                            strokeWidth = 1.4f,
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 4f), 0f),
+                        )
+                    }
                 }
 
-                // Place Front ID image
-                if (frontBitmap != null && frontImg != null && pageSize.width > 0 && pageSize.height > 0) {
-                    val drawW = pageSize.width * frontPlacement.widthNorm
-                    val aspect = frontBitmap.height.toFloat() / frontBitmap.width.toFloat().coerceAtLeast(1f)
-                    val drawH = drawW * aspect
-                    val cx = pageSize.width * frontPlacement.xNorm
-                    val cy = pageSize.height * frontPlacement.yNorm
-                    val density = androidx.compose.ui.platform.LocalDensity.current
-                    val wDp = with(density) { drawW.toDp() }
-                    val hDp = with(density) { drawH.toDp() }
-                    Image(
-                        bitmap = frontImg,
-                        contentDescription = "Front ID",
-                        contentScale = ContentScale.FillBounds,
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .graphicsLayer {
-                                translationX = cx - drawW * 0.5f
-                                translationY = cy - drawH * 0.5f
-                                rotationZ = frontPlacement.rotationDegrees
-                                transformOrigin = TransformOrigin.Center
-                            }
-                            .width(wDp)
-                            .height(hDp)
-                            .border(
-                                width = if (activeMode == "front") 2.dp else 0.dp,
-                                color = if (activeMode == "front") Color(0xFF0284C7) else Color.Transparent,
-                            ),
-                    )
-                } else if (pageSize.width > 0 && pageSize.height > 0) {
-                    Text(
-                        text = "FRONT ID",
-                        fontSize = 8.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF64748B),
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .graphicsLayer {
-                                translationX = pageSize.width * IdCardPlacement.DEFAULT_FRONT.xNorm - 22.dp.toPx()
-                                translationY = pageSize.height * IdCardPlacement.DEFAULT_FRONT.yNorm - 6.dp.toPx()
-                            },
-                    )
-                }
+                // Centered placeholder labels when images are not yet loaded
+                if (pageSize.width > 0 && pageSize.height > 0) {
+                    if (frontBitmap == null) {
+                        val sw = with(density) { (pageSize.width * frontPlacement.widthNorm).toDp() }
+                        val sh = with(density) { (pageSize.width * frontPlacement.widthNorm * (53.98f / 85.6f)).toDp() }
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .graphicsLayer {
+                                    translationX = pageSize.width * (frontPlacement.xNorm - frontPlacement.widthNorm * 0.5f)
+                                    translationY = pageSize.height * frontPlacement.yNorm - (pageSize.width * frontPlacement.widthNorm * (53.98f / 85.6f)) * 0.5f
+                                }
+                                .width(sw)
+                                .height(sh),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("FRONT ID", fontSize = 8.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF64748B), textAlign = TextAlign.Center)
+                        }
+                    }
+                    if (backBitmap == null) {
+                        val sw = with(density) { (pageSize.width * backPlacement.widthNorm).toDp() }
+                        val sh = with(density) { (pageSize.width * backPlacement.widthNorm * (53.98f / 85.6f)).toDp() }
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .graphicsLayer {
+                                    translationX = pageSize.width * (backPlacement.xNorm - backPlacement.widthNorm * 0.5f)
+                                    translationY = pageSize.height * backPlacement.yNorm - (pageSize.width * backPlacement.widthNorm * (53.98f / 85.6f)) * 0.5f
+                                }
+                                .width(sw)
+                                .height(sh),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("BACK ID", fontSize = 8.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF64748B), textAlign = TextAlign.Center)
+                        }
+                    }
 
-                // Place Back ID image
-                if (backBitmap != null && backImg != null && pageSize.width > 0 && pageSize.height > 0) {
-                    val drawW = pageSize.width * backPlacement.widthNorm
-                    val aspect = backBitmap.height.toFloat() / backBitmap.width.toFloat().coerceAtLeast(1f)
-                    val drawH = drawW * aspect
-                    val cx = pageSize.width * backPlacement.xNorm
-                    val cy = pageSize.height * backPlacement.yNorm
-                    val density = androidx.compose.ui.platform.LocalDensity.current
-                    val wDp = with(density) { drawW.toDp() }
-                    val hDp = with(density) { drawH.toDp() }
-                    Image(
-                        bitmap = backImg,
-                        contentDescription = "Back ID",
-                        contentScale = ContentScale.FillBounds,
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .graphicsLayer {
-                                translationX = cx - drawW * 0.5f
-                                translationY = cy - drawH * 0.5f
-                                rotationZ = backPlacement.rotationDegrees
-                                transformOrigin = TransformOrigin.Center
-                            }
-                            .width(wDp)
-                            .height(hDp)
-                            .border(
-                                width = if (activeMode == "back") 2.dp else 0.dp,
-                                color = if (activeMode == "back") Color(0xFF0284C7) else Color.Transparent,
-                            ),
-                    )
-                } else if (pageSize.width > 0 && pageSize.height > 0) {
-                    Text(
-                        text = "BACK ID",
-                        fontSize = 8.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF64748B),
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .graphicsLayer {
-                                translationX = pageSize.width * IdCardPlacement.DEFAULT_BACK.xNorm - 20.dp.toPx()
-                                translationY = pageSize.height * IdCardPlacement.DEFAULT_BACK.yNorm - 6.dp.toPx()
-                            },
-                    )
+                    // Render 1–3 pairs so preview matches Save accurately
+                    for (pairIdx in 0 until safeCount) {
+                        val dy = pairIdx * step
+                        val isPrimary = pairIdx == 0
+
+                        if (frontBitmap != null && frontImg != null && (frontPlacement.yNorm + dy) <= 0.96f) {
+                            val drawW = pageSize.width * frontPlacement.widthNorm
+                            val aspect = frontBitmap.height.toFloat() / frontBitmap.width.toFloat().coerceAtLeast(1f)
+                            val drawH = drawW * aspect
+                            val cx = pageSize.width * frontPlacement.xNorm
+                            val cy = pageSize.height * (frontPlacement.yNorm + dy)
+                            val wDp = with(density) { drawW.toDp() }
+                            val hDp = with(density) { drawH.toDp() }
+                            Image(
+                                bitmap = frontImg,
+                                contentDescription = "Front ID",
+                                contentScale = ContentScale.FillBounds,
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .graphicsLayer {
+                                        translationX = cx - drawW * 0.5f
+                                        translationY = cy - drawH * 0.5f
+                                        rotationZ = frontPlacement.rotationDegrees
+                                        transformOrigin = TransformOrigin.Center
+                                    }
+                                    .width(wDp)
+                                    .height(hDp)
+                                    .border(
+                                        width = when {
+                                            isPrimary && activeMode == "front" -> 2.dp
+                                            drawCutBorder -> 0.75.dp
+                                            else -> 0.dp
+                                        },
+                                        color = when {
+                                            isPrimary && activeMode == "front" -> Color(0xFF0284C7)
+                                            drawCutBorder -> Color(0xFFA0AAB8)
+                                            else -> Color.Transparent
+                                        },
+                                    ),
+                            )
+                        }
+
+                        if (backBitmap != null && backImg != null && (backPlacement.yNorm + dy) <= 0.96f) {
+                            val drawW = pageSize.width * backPlacement.widthNorm
+                            val aspect = backBitmap.height.toFloat() / backBitmap.width.toFloat().coerceAtLeast(1f)
+                            val drawH = drawW * aspect
+                            val cx = pageSize.width * backPlacement.xNorm
+                            val cy = pageSize.height * (backPlacement.yNorm + dy)
+                            val wDp = with(density) { drawW.toDp() }
+                            val hDp = with(density) { drawH.toDp() }
+                            Image(
+                                bitmap = backImg,
+                                contentDescription = "Back ID",
+                                contentScale = ContentScale.FillBounds,
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .graphicsLayer {
+                                        translationX = cx - drawW * 0.5f
+                                        translationY = cy - drawH * 0.5f
+                                        rotationZ = backPlacement.rotationDegrees
+                                        transformOrigin = TransformOrigin.Center
+                                    }
+                                    .width(wDp)
+                                    .height(hDp)
+                                    .border(
+                                        width = when {
+                                            isPrimary && activeMode == "back" -> 2.dp
+                                            drawCutBorder -> 0.75.dp
+                                            else -> 0.dp
+                                        },
+                                        color = when {
+                                            isPrimary && activeMode == "back" -> Color(0xFF0284C7)
+                                            drawCutBorder -> Color(0xFFA0AAB8)
+                                            else -> Color.Transparent
+                                        },
+                                    ),
+                            )
+                        }
+                    }
                 }
             }
         }
