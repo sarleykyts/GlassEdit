@@ -13,9 +13,11 @@ import kotlinx.coroutines.withContext
 enum class CollageShape(val label: String) {
     RECTANGLE("Default"),
     ROUNDED("Rounded"),
-    CIRCLE("Circle"),
+    HEART("Heart"),
+    FLOWER("Flower"),
     DIAMOND("Diamond"),
     HEXAGON("Hexagon"),
+    CIRCLE("Circle"),
 }
 
 enum class CollageOrientation(val label: String) {
@@ -116,14 +118,28 @@ object CollageRenderer {
         gapPx: Int = 10,
         shape: CollageShape = CollageShape.RECTANGLE,
         backgroundColor: Int = Color.WHITE,
+        frameWholeCollage: Boolean = true,
     ): Bitmap = withContext(Dispatchers.Default) {
         val safeOutW = outputWidth.coerceAtLeast(1)
         val safeOutH = outputHeight.coerceAtLeast(1)
         val out = Bitmap.createBitmap(safeOutW, safeOutH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
-        canvas.drawColor(backgroundColor)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         val halfGap = gapPx * 0.5f
+        val useWholeFrame = frameWholeCollage && shape != CollageShape.RECTANGLE && shape != CollageShape.ROUNDED
+
+        if (useWholeFrame) {
+            // Transparent outside the outer collage shape, photos arranged inside one unified frame
+            canvas.drawColor(Color.TRANSPARENT)
+            canvas.save()
+            val pad = minOf(safeOutW, safeOutH) * 0.03f
+            val outerRect = RectF(pad, pad, safeOutW - pad, safeOutH - pad)
+            val framePath = buildShapePath(outerRect, shape)
+            canvas.clipPath(framePath)
+            canvas.drawColor(backgroundColor)
+        } else {
+            canvas.drawColor(backgroundColor)
+        }
 
         template.slots.forEachIndexed { idx, slot ->
             val bmp = bitmaps.getOrNull(idx) ?: return@forEachIndexed
@@ -137,7 +153,8 @@ object CollageRenderer {
             val cellH = (cellBottom - cellTop).coerceAtLeast(1f)
 
             canvas.save()
-            canvas.clipPath(buildShapePath(RectF(cellLeft, cellTop, cellRight, cellBottom), shape))
+            val clipShape = if (useWholeFrame) CollageShape.RECTANGLE else shape
+            canvas.clipPath(buildShapePath(RectF(cellLeft, cellTop, cellRight, cellBottom), clipShape))
             val cx = cellLeft + cellW * 0.5f + t.offsetXNorm * cellW
             val cy = cellTop + cellH * 0.5f + t.offsetYNorm * cellH
             canvas.rotate(t.rotationDegrees, cx, cy)
@@ -155,6 +172,9 @@ object CollageRenderer {
             )
             canvas.restore()
         }
+        if (useWholeFrame) {
+            canvas.restore()
+        }
         out
     }
 
@@ -169,6 +189,29 @@ object CollageRenderer {
             CollageShape.ROUNDED -> {
                 val r = minOf(w, h) * 0.14f
                 path.addRoundRect(rect, r, r, Path.Direction.CW)
+            }
+            CollageShape.HEART -> {
+                path.moveTo(cx, rect.top + h * 0.28f)
+                path.cubicTo(cx - w * 0.08f, rect.top + h * 0.02f, rect.left, rect.top + h * 0.06f, rect.left, rect.top + h * 0.34f)
+                path.cubicTo(rect.left, rect.top + h * 0.62f, cx - w * 0.25f, rect.top + h * 0.80f, cx, rect.bottom)
+                path.cubicTo(cx + w * 0.25f, rect.top + h * 0.80f, rect.right, rect.top + h * 0.62f, rect.right, rect.top + h * 0.34f)
+                path.cubicTo(rect.right, rect.top + h * 0.06f, cx + w * 0.08f, rect.top + h * 0.02f, cx, rect.top + h * 0.28f)
+                path.close()
+            }
+            CollageShape.FLOWER -> {
+                // Smooth 6-petal flower contour
+                val steps = 180
+                val maxR = minOf(w, h) * 0.49f
+                val baseR = maxR * 0.72f
+                val ampR = maxR * 0.27f
+                for (i in 0..steps) {
+                    val a = (i.toDouble() / steps) * Math.PI * 2.0
+                    val rad = baseR + ampR * kotlin.math.cos(6.0 * a).toFloat()
+                    val x = cx + rad * kotlin.math.cos(a).toFloat()
+                    val y = cy + rad * kotlin.math.sin(a).toFloat()
+                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                }
+                path.close()
             }
             CollageShape.CIRCLE -> {
                 val r = minOf(w, h) * 0.5f

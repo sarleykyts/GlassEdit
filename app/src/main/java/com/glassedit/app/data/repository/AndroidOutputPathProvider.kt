@@ -80,14 +80,22 @@ class AndroidOutputPathProvider(
         val newUri = DocumentsContract.createDocument(resolver, parentDocUri, mimeType, safeName)
             ?: return SaveResult.Failure("Could not create document in selected folder")
 
-        val stream = resolver.openOutputStream(newUri)
-        if (stream == null) {
+        try {
+            val stream = resolver.openOutputStream(newUri)
+            if (stream == null) {
+                runCatching { DocumentsContract.deleteDocument(resolver, newUri) }
+                return SaveResult.Failure("Could not open output stream for $safeName")
+            }
+            stream.use { out ->
+                out.write(bytes)
+                out.flush()
+            }
+        } catch (ce: CancellationException) {
             runCatching { DocumentsContract.deleteDocument(resolver, newUri) }
-            return SaveResult.Failure("Could not open output stream for $safeName")
-        }
-        stream.use { out ->
-            out.write(bytes)
-            out.flush()
+            throw ce
+        } catch (writeErr: Exception) {
+            runCatching { DocumentsContract.deleteDocument(resolver, newUri) }
+            return SaveResult.Failure("Failed writing $safeName: ${writeErr.message}", writeErr)
         }
 
         SaveResult.Success(location = newUri.toString(), finalFileName = safeName)

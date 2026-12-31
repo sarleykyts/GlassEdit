@@ -157,6 +157,8 @@ object ToolCatalog {
         ToolDescriptor("layers", "Layers & Objects", ToolCategory.EDIT, "Multi-image layers, transform, opacity & order", isBatchCapable = false),
         ToolDescriptor("draw", "Draw and Brush", ToolCategory.EDIT, "Draw, transparent erase brush & text stickers", isBatchCapable = false),
         ToolDescriptor("a4_id_print", "A4 ID Print", ToolCategory.UTILITY, "Blank A4 page for front & back ID card printing", isBatchCapable = false),
+        ToolDescriptor("print_sheet", "Print Sheet", ToolCategory.UTILITY, "Order 2 or 4 pages per A4 sheet with binding margin", isBatchCapable = false),
+        ToolDescriptor("book_mode", "Book Mode", ToolCategory.EDIT, "Flatten curved book pages & brighten spine shadows", isBatchCapable = false),
         ToolDescriptor("retouch", "Photo Retouch", ToolCategory.EDIT, "Smooth skin, whiten teeth, red-eye & blemishes", isBatchCapable = false),
         ToolDescriptor("signature", "Signature Creator", ToolCategory.UTILITY, "Draw & export transparent PNG signatures", isBatchCapable = false),
         ToolDescriptor("stamp_editor", "Stamp Editor", ToolCategory.UTILITY, "Extract, import, place & move stamps", isBatchCapable = false),

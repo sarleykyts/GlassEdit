@@ -1,12 +1,12 @@
 package com.glassedit.app.data.batch
 
-import com.glassedit.app.data.imageio.ImageIO
 import com.glassedit.domain.model.ImageItem
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -23,6 +23,9 @@ data class BatchProgress(
  * Bounded batch scheduler using the global Semaphore(2) decode limit on Android.
  */
 object BatchScheduler {
+    // Separate concurrency limiter from ImageIO.decodeSemaphore (non-reentrant!)
+    // so processOne() calling ImageIO.decodeFull/decodePreview never deadlocks.
+    private val batchPermit = Semaphore(2)
 
     suspend fun run(
         items: List<ImageItem>,
@@ -35,7 +38,7 @@ object BatchScheduler {
 
         items.map { item ->
             async(Dispatchers.Default) {
-                ImageIO.decodeSemaphore.withPermit {
+                batchPermit.withPermit {
                     val success = try {
                         processOne(item).getOrThrow()
                         true

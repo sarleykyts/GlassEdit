@@ -27,9 +27,14 @@ object RetouchProcessor {
         reduceRedEye: Boolean = false,
         portraitBoost: Float = 0f,
         removeBlemishes: Float = 0f,
+        removeShadows: Float = 0f,
+        removeGlare: Float = 0f,
+        removeFingers: Float = 0f,
+        removeGreyPaper: Float = 0f,
     ): Bitmap = withContext(Dispatchers.Default) {
+        val hasDocRemovers = removeShadows > 0.02f || removeGlare > 0.02f || removeFingers > 0.02f || removeGreyPaper > 0.02f
         val safe = ensureArgb(source)
-        if (CroplyNativeBridge.isAvailable) {
+        if (CroplyNativeBridge.isAvailable && !hasDocRemovers) {
             val outBmp = safe.copy(Bitmap.Config.ARGB_8888, true)
             val ok = CroplyNativeBridge.nativeRetouchInPlace(
                 outBmp,
@@ -172,6 +177,106 @@ object RetouchProcessor {
 
             out[i] = (p and 0xFF000000.toInt()) or (r shl 16) or (g shl 8) or b
         }
+
+        // Document / Photo Retouch Removers: Shadow, Glare, Fingers, Grey Paper
+        val shK = removeShadows.coerceIn(0f, 1.5f)
+        val glK = removeGlare.coerceIn(0f, 1.5f)
+        val fnK = removeFingers.coerceIn(0f, 1.5f)
+        val gpK = removeGreyPaper.coerceIn(0f, 1.5f)
+        if (shK > 0.02f || glK > 0.02f || fnK > 0.02f || gpK > 0.02f) {
+            // Coarse grid background illumination estimate for fast shadow/grey-paper removal
+            val gw = 16
+            val gh = 16
+            val bgLum = FloatArray(gw * gh)
+            val cellW = (w.toFloat() / gw).coerceAtLeast(1f)
+            val cellH = (h.toFloat() / gh).coerceAtLeast(1f)
+            for (gy in 0 until gh) {
+                val yStart = (gy * cellH).toInt().coerceIn(0, h - 1)
+                val yEnd = ((gy + 1) * cellH).toInt().coerceIn(yStart + 1, h)
+                for (gx in 0 until gw) {
+                    val xStart = (gx * cellW).toInt().coerceIn(0, w - 1)
+                    val xEnd = ((gx + 1) * cellW).toInt().coerceIn(xStart + 1, w)
+                    var maxL = 0f
+                    val stepY = ((yEnd - yStart) / 6).coerceAtLeast(1)
+                    val stepX = ((xEnd - xStart) / 6).coerceAtLeast(1)
+                    var sy = yStart
+                    while (sy < yEnd) {
+                        var sx = xStart
+                        while (sx < xEnd) {
+                            val sp = out[sy * w + sx]
+                            val sl = (((sp shr 16) and 0xFF) * 30 + ((sp shr 8) and 0xFF) * 59 + (sp and 0xFF) * 11) / 100f
+                            if (sl > maxL) maxL = sl
+                            sx += stepX
+                        }
+                        sy += stepY
+                    }
+                    bgLum[gy * gw + gx] = maxL.coerceIn(90f, 255f)
+                }
+            }
+            val edgeX = (w * 0.14f).toInt()
+            val edgeY = (h * 0.14f).toInt()
+            for (y in 0 until h) {
+                val gy = ((y / cellH).toInt()).coerceIn(0, gh - 1)
+                val nearEdgeY = y < edgeY || y >= h - edgeY
+                val rowOff = y * w
+                for (x in 0 until w) {
+                    val idx = rowOff + x
+                    val p = out[idx]
+                    var r = ((p shr 16) and 0xFF).toFloat()
+                    var g = ((p shr 8) and 0xFF).toFloat()
+                    var b = (p and 0xFF).toFloat()
+
+                    // Shadow removal: divide by local bright background estimate
+                    if (shK > 0.02f) {
+                        val gx = ((x / cellW).toInt()).coerceIn(0, gw - 1)
+                        val localBg = bgLum[gy * gw + gx]
+                        val ratio = (248f / localBg).coerceIn(1f, 2.6f)
+                        val gain = 1f + (ratio - 1f) * shK.coerceAtMost(1.2f)
+                        r *= gain; g *= gain; b *= gain
+                    }
+
+                    // Grey paper whitening: lift neutral light/mid backgrounds toward crisp white
+                    if (gpK > 0.02f) {
+                        val lum = (r * 30f + g * 59f + b * 11f) / 100f
+                        val spread = maxOf(r, g, b) - minOf(r, g, b)
+                        if (lum > 110f && spread < 42f) {
+                            val t = ((lum - 110f) / 110f).coerceIn(0f, 1f) * gpK.coerceAtMost(1f)
+                            r = r * (1f - t) + 252f * t
+                            g = g * (1f - t) + 252f * t
+                            b = b * (1f - t) + 252f * t
+                        }
+                    }
+
+                    // Glare removal: compress harsh specular blown highlights back to readable mid-white
+                    if (glK > 0.02f) {
+                        val lum = (r * 30f + g * 59f + b * 11f) / 100f
+                        if (lum > 228f) {
+                            val excess = (lum - 228f) * (0.65f * glK.coerceAtMost(1.2f))
+                            val target = (lum - excess).coerceAtLeast(195f)
+                            val f = target / lum.coerceAtLeast(1f)
+                            r *= f; g *= f; b *= f
+                        }
+                    }
+
+                    // Finger remover: detect skin-tone pixels along page margins & blend to clean paper white
+                    if (fnK > 0.02f && (nearEdgeY || x < edgeX || x >= w - edgeX)) {
+                        val isFinger = r > 80f && g > 38f && b > 20f && r > g && r > b && (r - g) > 12f
+                        if (isFinger) {
+                            val k = fnK.coerceAtMost(1f)
+                            r = r * (1f - k) + 250f * k
+                            g = g * (1f - k) + 250f * k
+                            b = b * (1f - k) + 250f * k
+                        }
+                    }
+
+                    val ri = r.roundToInt().coerceIn(0, 255)
+                    val gi = g.roundToInt().coerceIn(0, 255)
+                    val bi = b.roundToInt().coerceIn(0, 255)
+                    out[idx] = (p and 0xFF000000.toInt()) or (ri shl 16) or (gi shl 8) or bi
+                }
+            }
+        }
+
         if (safe !== source && !safe.isRecycled) safe.recycle()
         Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888)
     }

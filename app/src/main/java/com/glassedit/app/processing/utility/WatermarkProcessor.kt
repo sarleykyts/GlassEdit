@@ -48,7 +48,7 @@ object WatermarkProcessor {
         val a = alpha.coerceIn(20, 255)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.argb(a, Color.red(colorArgb), Color.green(colorArgb), Color.blue(colorArgb))
-            val safeScale = if (scaleMultiplier.isFinite()) scaleMultiplier.coerceIn(0.4f, 4f) else 1f
+            val safeScale = if (scaleMultiplier.isFinite()) scaleMultiplier.coerceIn(0.15f, 8f) else 1f
             textSize = (minOf(out.width, out.height) * textSizeRatio * safeScale).coerceAtLeast(18f)
             val isDark = (Color.red(colorArgb) * 30 + Color.green(colorArgb) * 59 + Color.blue(colorArgb) * 11) / 100 < 128
             setShadowLayer(4f, 1.5f, 1.5f, if (isDark) Color.argb((a * 0.55f).toInt(), 255, 255, 255) else Color.argb((a * 0.7f).toInt(), 0, 0, 0))
@@ -95,10 +95,10 @@ object WatermarkProcessor {
                 canvas.rotate(-30f, out.width * 0.5f, out.height * 0.5f)
                 val stepX = (paint.measureText(text) + paint.textSize * 2.2f).coerceAtLeast(120f)
                 val stepY = (paint.textSize * 3.8f).coerceAtLeast(90f)
-                var y = -out.height.toFloat()
-                while (y < out.height * 2f) {
-                    var x = -out.width.toFloat()
-                    while (x < out.width * 2f) {
+                var y = -out.height.toFloat() + dy
+                while (y < out.height * 2f + dy) {
+                    var x = -out.width.toFloat() + dx
+                    while (x < out.width * 2f + dx) {
                         canvas.drawText(text, x, y, paint)
                         x += stepX
                     }

@@ -43,6 +43,7 @@ data class TableSpec(
     val bodyBgArgb: Int = Color.argb(235, 255, 255, 255),
     val bodyTextArgb: Int = Color.BLACK,
     val borderArgb: Int = Color.argb(220, 30, 41, 59),
+    val colDividers: List<Float> = emptyList(), // normalized 0..1 interior divider positions
 )
 
 object TableAndDrawRenderer {
@@ -138,7 +139,17 @@ object TableAndDrawRenderer {
         val tableH = rowH * rCount
         val left = (out.width * spec.posXNorm - tableW * 0.5f).coerceIn(4f, (out.width - tableW - 4f).coerceAtLeast(4f))
         val top = (out.height * spec.posYNorm - tableH * 0.5f).coerceIn(4f, (out.height - tableH - 4f).coerceAtLeast(4f))
-        val cellW = tableW / cCount
+        // Compute column X boundaries from custom divider sliders (or even spacing if empty)
+        val colBounds = FloatArray(cCount + 1)
+        colBounds[0] = 0f
+        colBounds[cCount] = 1f
+        for (c in 1 until cCount) {
+            val defaultDiv = c.toFloat() / cCount
+            val rawDiv = spec.colDividers.getOrNull(c - 1) ?: defaultDiv
+            val minDiv = colBounds[c - 1] + 0.05f
+            val maxDiv = 1f - 0.05f * (cCount - c)
+            colBounds[c] = rawDiv.coerceIn(minDiv, maxDiv.coerceAtLeast(minDiv))
+        }
 
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -153,9 +164,11 @@ object TableAndDrawRenderer {
         for (r in 0 until rCount) {
             val isHeader = r == 0
             for (c in 0 until cCount) {
-                val cl = left + c * cellW
+                val cl = left + colBounds[c] * tableW
+                val cr = left + colBounds[c + 1] * tableW
+                val cellW = (cr - cl).coerceAtLeast(8f)
                 val ct = top + r * rowH
-                val rect = RectF(cl, ct, cl + cellW, ct + rowH)
+                val rect = RectF(cl, ct, cr, ct + rowH)
                 if (!spec.transparentBg) {
                     bgPaint.color = when {
                         isHeader -> Color.rgb(19, 41, 75)
@@ -163,10 +176,8 @@ object TableAndDrawRenderer {
                         else -> spec.bodyBgArgb
                     }
                     canvas.drawRect(rect, bgPaint)
-                } else if (isHeader) {
-                    bgPaint.color = Color.argb(45, 19, 41, 75)
-                    canvas.drawRect(rect, bgPaint)
                 }
+                // First row stays 100% transparent when transparentBg == true
                 canvas.drawRect(rect, borderPaint)
 
                 val idx = r * cCount + c
@@ -195,7 +206,11 @@ object TableAndDrawRenderer {
         } else {
             val tmp = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
             val safe = if (source.config == Bitmap.Config.HARDWARE) source.copy(Bitmap.Config.ARGB_8888, false) else source
-            Canvas(tmp).drawBitmap(safe, 0f, 0f, null)
+            try {
+                Canvas(tmp).drawBitmap(safe, 0f, 0f, null)
+            } finally {
+                if (safe !== source && !safe.isRecycled) safe.recycle()
+            }
             tmp
         }
     }

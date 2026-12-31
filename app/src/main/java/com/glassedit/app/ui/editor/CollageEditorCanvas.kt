@@ -75,17 +75,19 @@ fun CollageEditorCanvas(
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
+        val useWholeFrame = shape != CollageShape.RECTANGLE && shape != CollageShape.ROUNDED
+        val outerClipShape = if (useWholeFrame) composeShapeFor(shape) else RoundedCornerShape(12.dp)
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(aspect)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(outerClipShape)
                 .background(Color.White),
         ) {
             val totalW = maxWidth
             val totalH = maxHeight
             val halfGapDp = totalW * ((gapPx * 0.5f) / outRefWidth)
-            val cellShape = composeShapeFor(shape)
+            val cellShape = if (useWholeFrame) RectangleShape else composeShapeFor(shape)
 
             template.slots.forEachIndexed { idx, slot ->
                 val cellX = totalW * slot.left + halfGapDp
@@ -176,6 +178,33 @@ private fun composeShapeFor(shape: CollageShape): Shape = when (shape) {
     CollageShape.ROUNDED -> GenericShape { size, _ ->
         val r = minOf(size.width, size.height) * 0.14f
         addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, size.width, size.height, r, r))
+    }
+    CollageShape.HEART -> GenericShape { size, _ ->
+        val w = size.width
+        val h = size.height
+        val cx = w * 0.5f
+        moveTo(cx, h * 0.28f)
+        cubicTo(cx - w * 0.08f, h * 0.02f, 0f, h * 0.06f, 0f, h * 0.34f)
+        cubicTo(0f, h * 0.62f, cx - w * 0.25f, h * 0.80f, cx, h)
+        cubicTo(cx + w * 0.25f, h * 0.80f, w, h * 0.62f, w, h * 0.34f)
+        cubicTo(w, h * 0.06f, cx + w * 0.08f, h * 0.02f, cx, h * 0.28f)
+        close()
+    }
+    CollageShape.FLOWER -> GenericShape { size, _ ->
+        val cx = size.width * 0.5f
+        val cy = size.height * 0.5f
+        val maxR = minOf(size.width, size.height) * 0.49f
+        val baseR = maxR * 0.72f
+        val ampR = maxR * 0.27f
+        val steps = 180
+        for (i in 0..steps) {
+            val a = (i.toDouble() / steps) * Math.PI * 2.0
+            val rad = baseR + ampR * kotlin.math.cos(6.0 * a).toFloat()
+            val x = cx + rad * kotlin.math.cos(a).toFloat()
+            val y = cy + rad * kotlin.math.sin(a).toFloat()
+            if (i == 0) moveTo(x, y) else lineTo(x, y)
+        }
+        close()
     }
     CollageShape.CIRCLE -> GenericShape { size, _ ->
         val r = minOf(size.width, size.height) * 0.5f

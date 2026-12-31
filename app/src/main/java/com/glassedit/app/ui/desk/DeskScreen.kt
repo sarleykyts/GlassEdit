@@ -24,6 +24,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.ViewModule
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ColorLens
@@ -95,20 +97,7 @@ fun DeskScreen(
     onOpenSettings: () -> Unit,
 ) {
     val palette = LocalGlassPalette.current
-    var searchOpen by remember { mutableStateOf(false) }
-    var searchQuery by remember { mutableStateOf("") }
-    var selectedCategory by remember { mutableStateOf<ToolCategory?>(null) }
 
-    val filteredTools = remember(searchQuery, selectedCategory) {
-        ToolCatalog.all.filter { tool ->
-            val catOk = selectedCategory == null || tool.category == selectedCategory
-            val q = searchQuery.trim()
-            val textOk = q.isEmpty() ||
-                tool.name.contains(q, ignoreCase = true) ||
-                tool.description.contains(q, ignoreCase = true)
-            catOk && textOk
-        }
-    }
 
     Box(
         modifier = Modifier
@@ -124,20 +113,34 @@ fun DeskScreen(
                     fontWeight = FontWeight.Bold,
                     color = palette.primaryInk,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    GlassCircle(onClick = { searchOpen = true }) {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = "Search tools",
-                            tint = palette.primaryInk,
-                        )
-                    }
-                    GlassCircle(onClick = onOpenSettings) {
-                        Icon(
-                            imageVector = Icons.Rounded.Settings,
-                            contentDescription = "Settings",
-                            tint = palette.primaryInk,
-                        )
+                GlassCircle(onClick = onOpenSettings) {
+                    // Clean rounded 8-tooth geometric gear icon (Flaticon setting_8591547 style)
+                    androidx.compose.foundation.Canvas(modifier = Modifier.size(22.dp)) {
+                        val cx = size.width * 0.5f
+                        val cy = size.height * 0.5f
+                        val toothW = size.minDimension * 0.21f
+                        val toothH = size.minDimension * 0.16f
+                        val ringR = size.minDimension * 0.32f
+                        val holeR = size.minDimension * 0.145f
+                        val color = palette.primaryInk
+                        for (i in 0 until 8) {
+                            val angle = i * 45f
+                            val rad = Math.toRadians(angle.toDouble())
+                            val tx = cx + (ringR * 0.92f) * kotlin.math.cos(rad).toFloat()
+                            val ty = cy + (ringR * 0.92f) * kotlin.math.sin(rad).toFloat()
+                            drawContext.canvas.save()
+                            drawContext.canvas.translate(tx, ty)
+                            drawContext.canvas.rotate(angle)
+                            drawRoundRect(
+                                color = color,
+                                topLeft = androidx.compose.ui.geometry.Offset(-toothH * 0.5f, -toothW * 0.5f),
+                                size = androidx.compose.ui.geometry.Size(toothH * 1.45f, toothW),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(toothW * 0.28f, toothW * 0.28f),
+                            )
+                            drawContext.canvas.restore()
+                        }
+                        drawCircle(color = color, radius = ringR)
+                        drawCircle(color = palette.background, radius = holeR)
                     }
                 }
             }
@@ -163,71 +166,7 @@ fun DeskScreen(
             }
         }
 
-        // Full search panel opened via GlassCircle(search)
-        GlassSheet(
-            visible = searchOpen,
-            onDismiss = { searchOpen = false },
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Search Tools",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = palette.primaryInk,
-                )
-                GlassCircle(onClick = { searchOpen = false }, size = 48.dp) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Close search", tint = palette.primaryInk)
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("Find a tool (e.g. OCR, passport, collage)") },
-                singleLine = true,
-            )
-            Spacer(Modifier.height(12.dp))
-            // Categories exist as filters inside the search panel ONLY
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item {
-                    GlassChip(
-                        label = "All",
-                        selected = selectedCategory == null,
-                        onClick = { selectedCategory = null },
-                    )
-                }
-                items(ToolCategory.entries) { category ->
-                    GlassChip(
-                        label = category.label,
-                        selected = selectedCategory == category,
-                        onClick = { selectedCategory = category },
-                    )
-                }
-            }
-            Spacer(Modifier.height(14.dp))
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 96.dp),
-                modifier = Modifier.fillMaxWidth().height(320.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                items(items = filteredTools, key = { it.id }) { tool ->
-                    ToolGridCell(
-                        tool = tool,
-                        showRecentDot = recentToolIds.take(5).contains(tool.id),
-                        onClick = {
-                            searchOpen = false
-                            onOpenTool(tool)
-                        },
-                    )
-                }
-            }
-        }
+
     }
 }
 
@@ -290,6 +229,8 @@ private fun toolIconFor(id: String): ImageVector = when (id) {
     "layers" -> Icons.Rounded.Layers
     "draw" -> Icons.Rounded.Brush
     "a4_id_print" -> Icons.Rounded.Badge
+    "print_sheet" -> Icons.Rounded.ViewModule
+    "book_mode" -> Icons.Rounded.MenuBook
     "retouch" -> Icons.Rounded.FaceRetouchingNatural
     "signature" -> Icons.Rounded.Draw
     "stamp_editor" -> Icons.Rounded.Approval
