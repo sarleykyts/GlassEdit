@@ -70,7 +70,7 @@ object CutAndMerge {
             }
         }
 
-        if (w < 3 || h < 3) return source
+        if (w < 3 || h < 3) return@withContext source
         val c1 = cutPos1.coerceIn(0.05f, 0.95f)
         val c2 = cutPos2.coerceIn(c1 + 0.02f, 0.98f)
         when (direction) {
