@@ -276,7 +276,7 @@ internal fun androidx.compose.foundation.layout.ColumnScope.PdfToolkitWorkspace(
             val bmp = activePageBitmap
             if (bmp != null && !bmp.isRecycled) {
                 Image(
-                    bitmap = bmp.asImageBitmap(),
+                    bitmap = remember(bmp) { bmp.asImageBitmap() },
                     contentDescription = "PDF page preview",
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
@@ -411,7 +411,7 @@ internal fun androidx.compose.foundation.layout.ColumnScope.PdfToolkitWorkspace(
                                 ) {
                                     if (!p.thumb.isRecycled) {
                                         Image(
-                                            bitmap = p.thumb.asImageBitmap(),
+                                            bitmap = remember(p.thumb) { p.thumb.asImageBitmap() },
                                             contentDescription = "Page ${idx + 1}",
                                             contentScale = ContentScale.Fit,
                                             modifier = Modifier

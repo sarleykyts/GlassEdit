@@ -73,8 +73,9 @@ fun GlassSurface(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val palette = LocalGlassPalette.current
-    val effectiveColor = tint.compositeOver(palette.background)
-    val contentInk = adaptiveInkFor(effectiveColor)
+    val contentInk = remember(tint, palette.background) {
+        adaptiveInkFor(tint.compositeOver(palette.background))
+    }
 
     Box(
         modifier = modifier

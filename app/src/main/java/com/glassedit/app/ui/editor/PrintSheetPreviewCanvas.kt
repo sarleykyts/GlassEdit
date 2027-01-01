@@ -132,7 +132,7 @@ internal fun PrintSheetPreviewCanvas(
         val bmp = previewBmp
         if (bmp != null && !bmp.isRecycled) {
             Image(
-                bitmap = bmp.asImageBitmap(),
+                bitmap = remember(bmp) { bmp.asImageBitmap() },
                 contentDescription = "A4 print sheet preview",
                 contentScale = ContentScale.Fit,
                 modifier = Modifier

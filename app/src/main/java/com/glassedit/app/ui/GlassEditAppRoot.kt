@@ -1292,34 +1292,6 @@ fun GlassEditAppRoot(
                                     }
 
                                     "crop_rotate" -> {
-                                    previewBitmap?.let { trimSrc ->
-                                        GlassCard(modifier = Modifier.fillMaxWidth()) {
-                                            Text("Auto-Trim Solid Borders", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.primaryInk)
-                                            Spacer(Modifier.height(4.dp))
-                                            GlassPill(
-                                                text = "Auto-Trim White/Black Margins",
-                                                accented = false,
-                                                enabled = !isBusy,
-                                                onClick = {
-                                                    scope.launch {
-                                                        isBusy = true
-                                                        try {
-                                                            val trimmed = CreativeStudioProcessors.autoTrimSolidBorders(trimSrc)
-                                                            workingBitmap = trimmed
-                                                            previewBitmap = trimmed
-                                                            rotatedCropSource = trimmed
-                                                            toast = "Borders trimmed (${trimmed.width}×${trimmed.height})"
-                                                        } catch (e: Throwable) {
-                                                            if (e is kotlinx.coroutines.CancellationException) throw e
-                                                            toast = "Trim failed: ${e.message ?: "Error"}"
-                                                        } finally {
-                                                            isBusy = false
-                                                        }
-                                                    }
-                                                },
-                                            )
-                                        }
-                                    }
                                         val src = selectedUri?.let { ImageIO.decodeFull(context.contentResolver, it) } ?: previewBitmap ?: return@launch
                                         val totalAngle = rotationBase + rotationFine
                                         val rotated = if (totalAngle % 360f != 0f) TransformProcessor.rotate(src, totalAngle) else src
@@ -2604,7 +2576,7 @@ fun GlassEditAppRoot(
                                         scope.launch {
                                             isBusy = true
                                             try {
-                                                val graded = CreativeStudioProcessors.applyRgbCurvesAndSplitTone(curveSrc, curveR, curveG, curveB, 1.0f, 0f, 0f)
+                                                val graded = CreativeStudioProcessors.applyRgbCurvesAndSplitTone(curveSrc, redGain = curveR, greenGain = curveG, blueGain = curveB, midGamma = 1.0f)
                                                 workingBitmap = graded
                                                 previewBitmap = graded
                                                 toast = "RGB curves applied!"
@@ -3266,6 +3238,34 @@ fun GlassEditAppRoot(
                                 }
 
                                 "crop_rotate" -> {
+                                    previewBitmap?.let { trimSrc ->
+                                        GlassCard(modifier = Modifier.fillMaxWidth()) {
+                                            Text("Auto-Trim Solid Borders", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.primaryInk)
+                                            Spacer(Modifier.height(4.dp))
+                                            GlassPill(
+                                                text = "Auto-Trim White/Black Margins",
+                                                accented = false,
+                                                enabled = !isBusy,
+                                                onClick = {
+                                                    scope.launch {
+                                                        isBusy = true
+                                                        try {
+                                                            val trimmed = CreativeStudioProcessors.autoTrimSolidBorders(trimSrc)
+                                                            workingBitmap = trimmed
+                                                            previewBitmap = trimmed
+                                                            rotatedCropSource = trimmed
+                                                            toast = "Borders trimmed (${trimmed.width}×${trimmed.height})"
+                                                        } catch (e: Throwable) {
+                                                            if (e is kotlinx.coroutines.CancellationException) throw e
+                                                            toast = "Trim failed: ${e.message ?: "Error"}"
+                                                        } finally {
+                                                            isBusy = false
+                                                        }
+                                                    }
+                                                },
+                                            )
+                                        }
+                                    }
                                     val targetRatio = if (passportMode) {
                                         selectedPassport.widthPx300Dpi.toFloat() / selectedPassport.heightPx300Dpi.coerceAtLeast(1)
                                     } else {
@@ -3773,7 +3773,7 @@ fun GlassEditAppRoot(
                                                     scope.launch {
                                                         isBusy = true
                                                         try {
-                                                            val resBmp = CreativeStudioProcessors.applyMemeCaption(memeSrc, memeTopText, memeBotText, classicBar = true)
+                                                            val resBmp = CreativeStudioProcessors.applyMemeCaption(memeSrc, memeTopText, memeBotText, barMode = true)
                                                             workingBitmap = resBmp
                                                             previewBitmap = resBmp
                                                             toast = "Meme caption applied!"

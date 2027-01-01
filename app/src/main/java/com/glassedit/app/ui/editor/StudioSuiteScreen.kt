@@ -42,6 +42,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -90,6 +91,7 @@ import com.glassedit.app.ui.theme.LocalGlassPalette
 import com.glassedit.domain.usecase.OutputPathProvider
 import com.glassedit.domain.usecase.SaveResult
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 val STUDIO_TOOL_IDS = setOf(
@@ -131,6 +133,12 @@ internal fun ColumnScope.StudioSuiteWorkspace(
     var previewPan by remember(toolId) { mutableStateOf(Offset.Zero) }
     val multiUris = remember(toolId) { mutableStateListOf<Uri>() }
     val multiBmps = remember(toolId) { mutableStateListOf<Bitmap>() }
+    DisposableEffect(toolId) {
+        onDispose {
+            multiBmps.forEach { b -> if (b !== sourceBitmap && !b.isRecycled) b.recycle() }
+            multiBmps.clear()
+        }
+    }
 
     // Loupe state for precise placement tools
     var loupeVisible by remember { mutableStateOf(false) }
@@ -149,6 +157,7 @@ internal fun ColumnScope.StudioSuiteWorkspace(
             onBusyChange(true)
             try {
                 multiUris.clear()
+                multiBmps.forEach { old -> if (old !== sourceBitmap && !old.isRecycled) old.recycle() }
                 multiBmps.clear()
                 val res = context.applicationContext.contentResolver
                 uris.forEach { u ->
@@ -234,7 +243,11 @@ internal fun ColumnScope.StudioSuiteWorkspace(
 
     LaunchedEffect(toolId, paperType, paperSpacingMm) {
         if (toolId == "blank_paper") {
-            resultBmp = PrintAndUtilityProcessors.renderBlankPaperPreview(paperType, paperSpacingMm)
+            delay(60L)
+            val prev = resultBmp
+            val next = PrintAndUtilityProcessors.renderBlankPaperPreview(paperType, paperSpacingMm)
+            resultBmp = next
+            if (prev != null && prev !== sourceBitmap && prev !== next && !prev.isRecycled) prev.recycle()
         }
     }
 
@@ -282,7 +295,9 @@ internal fun ColumnScope.StudioSuiteWorkspace(
                                     cloneOps.add(CloneStampOp(src.first, src.second, nx, ny, radiusNorm = cloneRadius))
                                     val base = sourceBitmap ?: return@detectTapGestures
                                     scope.launch {
-                                        resultBmp = CreativeStudioProcessors.applyCloneStamp(base, cloneOps.toList())
+                                        try { resultBmp = CreativeStudioProcessors.applyCloneStamp(base, cloneOps.toList()) }
+                                        catch (e: CancellationException) { throw e }
+                                        catch (t: Throwable) { onToast("Clone failed: ${t.message ?: "Error"}") }
                                     }
                                 }
                             } else {
@@ -290,7 +305,7 @@ internal fun ColumnScope.StudioSuiteWorkspace(
                                     val n = annList.count { it.kind == AnnotationKind.BADGE } + 1
                                     annList.add(CalloutAnnotation(AnnotationKind.BADGE, nx, ny, nx, ny, annColor, badgeNumber = n))
                                     val base = sourceBitmap ?: return@detectTapGestures
-                                    scope.launch { resultBmp = CreativeStudioProcessors.renderAnnotations(base, annList.toList()) }
+                                    scope.launch { try { resultBmp = CreativeStudioProcessors.renderAnnotations(base, annList.toList()) } catch (e: CancellationException) { throw e } catch (t: Throwable) { onToast("Annotate failed: ${t.message ?: "Error"}") } }
                                 } else {
                                     val s = annStart
                                     if (s == null) {
@@ -300,7 +315,7 @@ internal fun ColumnScope.StudioSuiteWorkspace(
                                         annList.add(CalloutAnnotation(annKind, s.first, s.second, nx, ny, annColor))
                                         annStart = null
                                         val base = sourceBitmap ?: return@detectTapGestures
-                                        scope.launch { resultBmp = CreativeStudioProcessors.renderAnnotations(base, annList.toList()) }
+                                        scope.launch { try { resultBmp = CreativeStudioProcessors.renderAnnotations(base, annList.toList()) } catch (e: CancellationException) { throw e } catch (t: Throwable) { onToast("Annotate failed: ${t.message ?: "Error"}") } }
                                     }
                                 }
                             }
@@ -318,7 +333,7 @@ internal fun ColumnScope.StudioSuiteWorkspace(
             val bmp = if (compareHolding && sourceBitmap != null) sourceBitmap else resultBmp
             if (bmp != null && !bmp.isRecycled) {
                 Image(
-                    bitmap = bmp.asImageBitmap(),
+                    bitmap = remember(bmp) { bmp.asImageBitmap() },
                     contentDescription = "$toolId preview",
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
@@ -653,7 +668,7 @@ internal fun ColumnScope.StudioSuiteWorkspace(
                         GlassPill("Undo Markup", enabled = annList.isNotEmpty(), onClick = {
                             annList.removeAt(annList.lastIndex)
                             val base = sourceBitmap ?: return@GlassPill
-                            scope.launch { resultBmp = CreativeStudioProcessors.renderAnnotations(base, annList.toList()) }
+                            scope.launch { try { resultBmp = CreativeStudioProcessors.renderAnnotations(base, annList.toList()) } catch (e: CancellationException) { throw e } catch (t: Throwable) { onToast("Annotate failed: ${t.message ?: "Error"}") } }
                         })
                         GlassPill("Save PNG", accented = true, enabled = resultBmp != null && !isBusy, onClick = {
                             val bmp = resultBmp ?: return@GlassPill

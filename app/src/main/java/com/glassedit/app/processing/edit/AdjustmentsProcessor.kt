@@ -266,9 +266,10 @@ object AdjustmentsProcessor {
                         sumW += wVal
                     }
                 }
-                val rOut = (sumR / sumW).roundToInt().coerceIn(0, 255)
-                val gOut = (sumG / sumW).roundToInt().coerceIn(0, 255)
-                val bOut = (sumB / sumW).roundToInt().coerceIn(0, 255)
+                val safeW = if (sumW > 1e-5f) sumW else 1f
+                val rOut = (sumR / safeW).roundToInt().coerceIn(0, 255)
+                val gOut = (sumG / safeW).roundToInt().coerceIn(0, 255)
+                val bOut = (sumB / safeW).roundToInt().coerceIn(0, 255)
                 output[y * w + x] = (center and 0xFF000000.toInt()) or (rOut shl 16) or (gOut shl 8) or bOut
             }
         }

@@ -140,7 +140,7 @@ fun DeskScreen(
                 ) {
                     val ctx = LocalContext.current
                     var recipesExpanded by remember { mutableStateOf(false) }
-                    val recipes = remember(recipesExpanded) { RecipeStore.loadAll(ctx) }
+                    val recipes = remember(recipesExpanded) { if (recipesExpanded) RecipeStore.loadAll(ctx.applicationContext) else emptyList() }
                     Box {
                         GlassCircle(onClick = { recipesExpanded = true }) {
                             Icon(
@@ -219,6 +219,7 @@ fun DeskScreen(
             Spacer(Modifier.height(10.dp))
 
             // Adaptive tool grid — NO persistent category scroller, NO Pinned Workspace
+            val recentSet = remember(recentToolIds) { recentToolIds.take(5).toSet() }
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 96.dp),
                 modifier = Modifier.fillMaxSize(),
@@ -226,8 +227,12 @@ fun DeskScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                items(items = ToolCatalog.all, key = { it.id }) { tool ->
-                    val isRecent = recentToolIds.take(5).contains(tool.id)
+                items(
+                    items = ToolCatalog.all,
+                    key = { it.id },
+                    contentType = { "tool_card" },
+                ) { tool ->
+                    val isRecent = tool.id in recentSet
                     ToolGridCell(
                         tool = tool,
                         showRecentDot = isRecent,
