@@ -1,8 +1,11 @@
 package com.glassedit.app
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.graphics.drawable.ColorDrawable
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -19,19 +22,27 @@ import com.glassedit.domain.model.GlassThemeMode
 
 private const val PREFS_NAME = "croply_prefs"
 private const val KEY_THEME_MODE = "theme_mode"
+private const val EXTRA_SHORTCUT_TOOL = "croply_shortcut_tool"
 
 /**
  * Cold-start optimized Activity:
  * - Draws a branded theme-matched window background immediately (never a black delay screen).
  * - Restores the user's saved theme from SharedPreferences using applicationContext.
- * - Renders the lightweight Desk UI immediately on frame 1, then activates glass backdrop
- *   blur after two rendered frames so startup feels instant and smooth.
+ * - Handles offline Home Screen App Shortcuts and Share-to-Croply (ACTION_SEND / ACTION_SEND_MULTIPLE).
+ * - Performs zero synchronous I/O and decodes no bitmaps on the main thread.
  */
 class MainActivity : ComponentActivity() {
 
+    private var pendingToolId = mutableStateOf<String?>(null)
+    private var pendingSharedUris = mutableStateOf<List<Uri>>(emptyList())
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            splashScreen.setOnExitAnimationListener { splashView -> splashView.remove() }
+        }
         enableEdgeToEdge()
+        consumeIntent(intent)
 
         val prefs = applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val savedName = prefs.getString(KEY_THEME_MODE, GlassThemeMode.GLACIER.name)
@@ -43,9 +54,7 @@ class MainActivity : ComponentActivity() {
             var themeMode by remember { mutableStateOf(initialTheme) }
             var backdropReady by remember { mutableStateOf(false) }
 
-            // Wait two real frames so the home Desk renders instantaneously before enabling GPU blur
             LaunchedEffect(Unit) {
-                withFrameNanos { }
                 withFrameNanos { }
                 backdropReady = true
             }
@@ -64,7 +73,51 @@ class MainActivity : ComponentActivity() {
                         window.setBackgroundDrawable(ColorDrawable(windowBgFor(next)))
                         prefs.edit().putString(KEY_THEME_MODE, next.name).apply()
                     },
+                    initialToolId = pendingToolId.value,
+                    sharedImageUris = pendingSharedUris.value,
+                    onConsumeLaunchIntent = {
+                        pendingToolId.value = null
+                        pendingSharedUris.value = emptyList()
+                    },
                 )
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        consumeIntent(intent)
+    }
+
+    private fun consumeIntent(intent: Intent?) {
+        if (intent == null) return
+        val shortcut = intent.getStringExtra(EXTRA_SHORTCUT_TOOL)
+        if (!shortcut.isNullOrBlank()) {
+            pendingToolId.value = shortcut
+        }
+        when (intent.action) {
+            Intent.ACTION_SEND -> {
+                val uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+                }
+                if (uri != null) {
+                    pendingSharedUris.value = listOf(uri)
+                }
+            }
+            Intent.ACTION_SEND_MULTIPLE -> {
+                val uris = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
+                }
+                if (!uris.isNullOrEmpty()) {
+                    pendingSharedUris.value = uris.toList()
+                }
             }
         }
     }

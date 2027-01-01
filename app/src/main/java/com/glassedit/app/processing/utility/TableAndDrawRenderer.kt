@@ -44,6 +44,11 @@ data class TableSpec(
     val bodyTextArgb: Int = Color.BLACK,
     val borderArgb: Int = Color.argb(220, 30, 41, 59),
     val colDividers: List<Float> = emptyList(), // normalized 0..1 interior divider positions
+    val borderWidthPx: Float = 2.5f,
+    val fontFamily: String = "Sans",          // "Sans", "Serif", "Mono"
+    val fontBold: Boolean = false,
+    val fontItalic: Boolean = false,
+    val fontScale: Float = 1.0f,
 )
 
 object TableAndDrawRenderer {
@@ -154,11 +159,25 @@ object TableAndDrawRenderer {
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = 2.5f
+            strokeWidth = spec.borderWidthPx.coerceIn(0.8f, 18f)
             color = spec.borderArgb
         }
+        val baseTypeface = when (spec.fontFamily) {
+            "Serif" -> android.graphics.Typeface.SERIF
+            "Mono" -> android.graphics.Typeface.MONOSPACE
+            else -> android.graphics.Typeface.SANS_SERIF
+        }
+        val tfStyle = when {
+            spec.fontBold && spec.fontItalic -> android.graphics.Typeface.BOLD_ITALIC
+            spec.fontBold -> android.graphics.Typeface.BOLD
+            spec.fontItalic -> android.graphics.Typeface.ITALIC
+            else -> android.graphics.Typeface.NORMAL
+        }
+        val bodyTypeface = android.graphics.Typeface.create(baseTypeface, tfStyle)
+        val headerTypeface = android.graphics.Typeface.create(baseTypeface, if (spec.fontItalic) android.graphics.Typeface.BOLD_ITALIC else android.graphics.Typeface.BOLD)
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textAlign = Paint.Align.CENTER
+            typeface = bodyTypeface
         }
 
         for (r in 0 until rCount) {
@@ -184,9 +203,9 @@ object TableAndDrawRenderer {
                 val raw = spec.cellData.getOrNull(idx)?.trim().orEmpty()
                 var label = if (raw.isNotEmpty()) raw else if (isHeader) "Col ${c + 1}" else "R${r}C${c + 1}"
                 textPaint.color = if (!spec.transparentBg && isHeader) Color.WHITE else spec.bodyTextArgb
-                textPaint.isFakeBoldText = isHeader
+                textPaint.typeface = if (isHeader) headerTypeface else bodyTypeface
                 val maxTextW = (cellW - 12f).coerceAtLeast(16f)
-                textPaint.textSize = (rowH * 0.38f).coerceIn(12f, 44f)
+                textPaint.textSize = (rowH * 0.38f * spec.fontScale.coerceIn(0.45f, 3.0f)).coerceIn(10f, 110f)
                 while (textPaint.measureText(label) > maxTextW && textPaint.textSize > 10f) {
                     textPaint.textSize -= 1.5f
                 }

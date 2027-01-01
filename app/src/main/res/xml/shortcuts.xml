@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="a4_id_print"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_a4_id">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.glassedit.app"
+            android:targetClass="com.glassedit.app.MainActivity">
+            <extra android:name="croply_shortcut_tool" android:value="a4_id_print" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="pdf_toolkit"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_pdf">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.glassedit.app"
+            android:targetClass="com.glassedit.app.MainActivity">
+            <extra android:name="croply_shortcut_tool" android:value="pdf_toolkit" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="print_sheet"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_print_sheet">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.glassedit.app"
+            android:targetClass="com.glassedit.app.MainActivity">
+            <extra android:name="croply_shortcut_tool" android:value="print_sheet" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="ocr"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_ocr">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.glassedit.app"
+            android:targetClass="com.glassedit.app.MainActivity">
+            <extra android:name="croply_shortcut_tool" android:value="ocr" />
+        </intent>
+    </shortcut>
+</shortcuts>

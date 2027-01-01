@@ -230,6 +230,25 @@ private fun toolIconFor(id: String): ImageVector = when (id) {
     "draw" -> Icons.Rounded.Brush
     "a4_id_print" -> Icons.Rounded.Badge
     "print_sheet" -> Icons.Rounded.ViewModule
+    "pdf_toolkit" -> Icons.Rounded.PictureAsPdf
+    "photocopier" -> Icons.Rounded.DocumentScanner
+    "receipt_stitcher" -> Icons.Rounded.ViewStream
+    "exif_inspector" -> Icons.Rounded.Info
+    "target_compress" -> Icons.Rounded.Compress
+    "saved_recipes" -> Icons.Rounded.AutoAwesome
+    "healing_clone" -> Icons.Rounded.Healing
+    "curves_split" -> Icons.Rounded.Tune
+    "auto_trim" -> Icons.Rounded.Crop
+    "callout_markup" -> Icons.Rounded.Edit
+    "frame_studio" -> Icons.Rounded.FilterFrames
+    "meme_maker" -> Icons.Rounded.TextSnippet
+    "barcode_qr" -> Icons.Rounded.QrCode2
+    "blank_paper" -> Icons.Rounded.NoteAdd
+    "page_stamper" -> Icons.Rounded.FormatListNumbered
+    "dpi_calc" -> Icons.Rounded.Straighten
+    "before_after" -> Icons.Rounded.Compare
+    "contact_sheet" -> Icons.Rounded.Apps
+    "batch_zip" -> Icons.Rounded.FolderZip
     "book_mode" -> Icons.Rounded.MenuBook
     "retouch" -> Icons.Rounded.FaceRetouchingNatural
     "signature" -> Icons.Rounded.Draw

@@ -104,6 +104,9 @@ import com.glassedit.app.processing.utility.TableAndDrawRenderer
 import com.glassedit.app.processing.utility.TableSpec
 import com.glassedit.app.processing.utility.TextStickerSpec
 import com.glassedit.app.processing.utility.PdfExporter
+import com.glassedit.app.processing.utility.PdfOverlayItem
+import com.glassedit.app.processing.utility.PdfPageRef
+import com.glassedit.app.processing.utility.PdfToolkitProcessor
 import com.glassedit.app.processing.utility.WatermarkPosition
 import com.glassedit.app.processing.utility.WatermarkProcessor
 import com.glassedit.app.ui.desk.DeskScreen
@@ -112,6 +115,13 @@ import com.glassedit.app.ui.editor.CompareImageView
 import com.glassedit.app.ui.editor.CropZoomCanvas
 import com.glassedit.app.ui.editor.CutMergePreviewCanvas
 import com.glassedit.app.ui.editor.A4IdPrintCanvas
+import com.glassedit.app.ui.editor.PdfToolkitWorkspace
+import com.glassedit.app.ui.editor.PrintSheetPreviewCanvas
+import com.glassedit.app.ui.editor.STUDIO_TOOL_IDS
+import com.glassedit.app.ui.editor.StudioSuiteWorkspace
+import com.glassedit.app.processing.utility.PrintCellTransform
+import com.glassedit.app.processing.utility.FontStyleDetector
+import com.glassedit.app.processing.utility.SensitiveRedactor
 import com.glassedit.app.ui.editor.DrawImageCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -199,6 +209,9 @@ private data class CropSnapshot(
 fun GlassEditAppRoot(
     themeMode: GlassThemeMode,
     onThemeChange: (GlassThemeMode) -> Unit,
+    initialToolId: String? = null,
+    sharedImageUris: List<Uri> = emptyList(),
+    onConsumeLaunchIntent: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -211,6 +224,29 @@ fun GlassEditAppRoot(
     // Double-back-to-exit state on Desk Home Screen
     var lastBackPressMs by remember { mutableLongStateOf(0L) }
     var homeToast by remember { mutableStateOf<String?>(null) }
+
+    // Handle Home Screen shortcuts & incoming Share-to-Croply image intents
+    LaunchedEffect(initialToolId, sharedImageUris) {
+        if (!initialToolId.isNullOrBlank()) {
+            val found = ToolCatalog.all.firstOrNull { it.id == initialToolId }
+            if (found != null) {
+                route = AppRoute.Tool(found)
+            }
+            onConsumeLaunchIntent()
+        } else if (sharedImageUris.isNotEmpty()) {
+            val targetId = if (sharedImageUris.size > 1) "print_sheet" else "a4_id_print"
+            val found = ToolCatalog.all.firstOrNull { it.id == targetId }
+            if (found != null) {
+                route = AppRoute.Tool(found)
+                homeToast = if (sharedImageUris.size > 1) {
+                    "Shared ${sharedImageUris.size} images — opened Print Sheet"
+                } else {
+                    "Image received — choose a tool or place on A4"
+                }
+            }
+            onConsumeLaunchIntent()
+        }
+    }
 
     // Stable top-level callbacks so ActivityResultLaunchers are registered ONCE for the
     // entire app lifecycle (fixes crashes when opening/switching tools rapidly).
@@ -500,6 +536,14 @@ fun GlassEditAppRoot(
                 var tableRowHeight by remember(tool.id) { mutableFloatStateOf(0.085f) }
                 var tableTransparent by remember(tool.id) { mutableStateOf(true) }
                 val tableColDividers = remember(tool.id) { mutableStateListOf<Float>() }
+                var tableBorderWidth by remember(tool.id) { mutableFloatStateOf(2.5f) }
+                var tableFontFamily by remember(tool.id) { mutableStateOf("Sans") }
+                var tableFontBold by remember(tool.id) { mutableStateOf(false) }
+                var tableFontItalic by remember(tool.id) { mutableStateOf(false) }
+                var tableFontScale by remember(tool.id) { mutableFloatStateOf(1.0f) }
+                var detectedFontSummary by remember(tool.id) { mutableStateOf<String?>(null) }
+                val printCellTransforms = remember(tool.id) { mutableStateListOf<PrintCellTransform>() }
+                var printActiveSlot by remember(tool.id) { mutableIntStateOf(0) }
                 var tableZoomTarget by remember(tool.id) { mutableStateOf("image") }
 
                 // Watermark
@@ -560,6 +604,19 @@ fun GlassEditAppRoot(
                 // Print Sheet (2-up / 4-up A4 imposition with binding margin)
                 val printSheetUris = remember(tool.id) { mutableStateListOf<Uri>() }
                 val printSheetBmps = remember(tool.id) { mutableStateListOf<Bitmap>() }
+                val pdfPages = remember(tool.id) { mutableStateListOf<PdfPageRef>() }
+                val pdfOverlays = remember(tool.id) { mutableStateMapOf<String, List<PdfOverlayItem>>() }
+                DisposableEffect(tool.id) {
+                    onDispose {
+                        if (tool.id == "pdf_toolkit" && pdfPages.isNotEmpty()) {
+                            val tempFiles = pdfPages.map { it.tempFile }.toSet()
+                            pdfPages.forEach { if (!it.thumb.isRecycled) it.thumb.recycle() }
+                            pdfPages.clear()
+                            pdfOverlays.clear()
+                            PdfToolkitProcessor.cleanupTempFiles(tempFiles)
+                        }
+                    }
+                }
                 var printPagesPerSheet by remember(tool.id) { mutableIntStateOf(2) }
                 var printWideLeftMargin by remember(tool.id) { mutableStateOf(true) }
                 var printLeftMarginMm by remember(tool.id) { mutableFloatStateOf(22f) }
@@ -691,7 +748,111 @@ fun GlassEditAppRoot(
                                     sigLayerUri = uri
                                     sigPlaceMode = true
                                     toast = "Imported transparent signature"
-                                } else if (tool.id == "a4_id_print") {
+                                } else if (tool.id in STUDIO_TOOL_IDS) {
+                        StudioSuiteWorkspace(
+                            toolId = tool.id,
+                            sourceUri = selectedUri,
+                            sourceBitmap = previewBitmap ?: workingBitmap,
+                            outputProvider = outputProvider,
+                            isBusy = isBusy,
+                            onBusyChange = { isBusy = it },
+                            onToast = { toast = it },
+                            onPickSingleImage = {
+                                singlePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            },
+                        )
+                    } else if (tool.id == "pdf_toolkit") {
+                        PdfToolkitWorkspace(
+                            pages = pdfPages,
+                            overlaysByPageId = pdfOverlays,
+                            isBusy = isBusy,
+                            onBusyChange = { isBusy = it },
+                            onToast = { toast = it },
+                            onExportMerged = {
+                                scope.launch {
+                                    isBusy = true
+                                    try {
+                                        val selected = pdfPages.filter { it.selected }
+                                        if (selected.isEmpty()) {
+                                            toast = "Select at least one page first"
+                                        } else {
+                                            val bytes = PdfToolkitProcessor.exportMergedPdf(selected, pdfOverlays)
+                                            val ts = System.currentTimeMillis()
+                                            val res = outputProvider.writeBytes("Croply_PDF_Merged_${ts}.pdf", "application/pdf", bytes)
+                                            toast = saveToastMessage(res, outputProvider.displayPath)
+                                        }
+                                    } catch (e: kotlinx.coroutines.CancellationException) {
+                                        throw e
+                                    } catch (t: Throwable) {
+                                        toast = "Merge failed: ${t.message ?: "Error"}"
+                                    } finally {
+                                        isBusy = false
+                                    }
+                                }
+                            },
+                            onExportSplit = {
+                                scope.launch {
+                                    isBusy = true
+                                    try {
+                                        val selected = pdfPages.filter { it.selected }
+                                        if (selected.isEmpty()) {
+                                            toast = "Select at least one page first"
+                                        } else {
+                                            val parts = PdfToolkitProcessor.exportSplitPdfs(selected, pdfOverlays)
+                                            var saved = 0
+                                            parts.forEach { (name, bytes) ->
+                                                val res = outputProvider.writeBytes(name, "application/pdf", bytes)
+                                                if (res is SaveResult.Success) saved++
+                                            }
+                                            toast = "Saved $saved split PDF(s) to ${outputProvider.displayPath}"
+                                        }
+                                    } catch (e: kotlinx.coroutines.CancellationException) {
+                                        throw e
+                                    } catch (t: Throwable) {
+                                        toast = "Split failed: ${t.message ?: "Error"}"
+                                    } finally {
+                                        isBusy = false
+                                    }
+                                }
+                            },
+                            onExportPngs = {
+                                scope.launch {
+                                    isBusy = true
+                                    try {
+                                        val selected = pdfPages.filter { it.selected }
+                                        if (selected.isEmpty()) {
+                                            toast = "Select at least one page first"
+                                        } else {
+                                            val ts = System.currentTimeMillis()
+                                            var saved = 0
+                                            selected.forEachIndexed { idx, page ->
+                                                val bmp = PdfToolkitProcessor.renderPageBitmap(
+                                                    ref = page,
+                                                    maxEdge = 2000,
+                                                    overlays = pdfOverlays[page.id].orEmpty(),
+                                                    forPrint = true,
+                                                )
+                                                try {
+                                                    val bytes = ImageIO.encodeClean(bmp, OutputFormat.PNG, quality = 100, cacheDir = context.applicationContext.cacheDir)
+                                                    val res = outputProvider.writeBytes("Croply_PDF_p${idx + 1}_${ts}.png", "image/png", bytes)
+                                                    if (res is SaveResult.Success) saved++
+                                                } finally {
+                                                    if (!bmp.isRecycled) bmp.recycle()
+                                                }
+                                            }
+                                            toast = "Exported $saved PNG page(s) to ${outputProvider.displayPath}"
+                                        }
+                                    } catch (e: kotlinx.coroutines.CancellationException) {
+                                        throw e
+                                    } catch (t: Throwable) {
+                                        toast = "PNG export failed: ${t.message ?: "Error"}"
+                                    } finally {
+                                        isBusy = false
+                                    }
+                                }
+                            },
+                        )
+                    } else if (tool.id == "a4_id_print") {
                                     if (a4PickingSide == "back") {
                                         idBackUri = uri
                                         idBackBmp = bmp
@@ -824,7 +985,7 @@ fun GlassEditAppRoot(
                         previewBitmap, editorSubTab, editorTextInput, editorTextSize, editorColorName,
                         editorPosX, editorPosY, editorFontStyle, editorDetectedFont, editorAlignment,
                         editorMargin, editorLineSpacing, editorPageLayout, selectedBlockIdx,
-                        tableRows, tableCols, tableCellsCsv, tablePosX, tablePosY, tableWidth, tableRowHeight, tableTransparent, tableColDividers.toList(),
+                        tableRows, tableCols, tableCellsCsv, tablePosX, tablePosY, tableWidth, tableRowHeight, tableTransparent, tableColDividers.toList(), tableBorderWidth, tableFontFamily, tableFontBold, tableFontItalic, tableFontScale,
                     ) {
                         val src = previewBitmap ?: return@LaunchedEffect
                         kotlinx.coroutines.delay(32)
@@ -843,6 +1004,11 @@ fun GlassEditAppRoot(
                                         rowHeightNorm = tableRowHeight,
                                         transparentBg = tableTransparent,
                                         colDividers = tableColDividers.toList(),
+                                        borderWidthPx = tableBorderWidth,
+                                        fontFamily = tableFontFamily,
+                                        fontBold = tableFontBold,
+                                        fontItalic = tableFontItalic,
+                                        fontScale = tableFontScale,
                                     ),
                                 )
                             }.getOrNull()
@@ -1072,6 +1238,7 @@ fun GlassEditAppRoot(
                     "draw" -> previewBitmap != null
                     "a4_id_print" -> idFrontBmp != null || idBackBmp != null
                     "print_sheet" -> printSheetBmps.isNotEmpty()
+                    "pdf_toolkit" -> pdfPages.any { it.selected }
                     "book_mode" -> previewBitmap != null
                     "retouch" -> workingBitmap != null || previewBitmap != null
                     "stamp_editor" -> workingBitmap != null || stampOverlay != null
@@ -1534,6 +1701,18 @@ fun GlassEditAppRoot(
                                         }
                                     }
 
+                                    "pdf_toolkit" -> {
+                                        val selected = pdfPages.filter { it.selected }
+                                        if (selected.isEmpty()) {
+                                            toast = "Select at least one PDF page to export"
+                                        } else {
+                                            val bytes = PdfToolkitProcessor.exportMergedPdf(selected, pdfOverlays)
+                                            val ts = System.currentTimeMillis()
+                                            val res = outputProvider.writeBytes("Croply_PDF_${ts}.pdf", "application/pdf", bytes)
+                                            toast = saveToastMessage(res, outputProvider.displayPath)
+                                        }
+                                    }
+
                                     "print_sheet" -> {
                                         val appResolver = context.applicationContext.contentResolver
                                         val perSheet = if (printPagesPerSheet >= 4) 4 else 2
@@ -1560,6 +1739,7 @@ fun GlassEditAppRoot(
                                                             wideLeftMargin = printWideLeftMargin,
                                                             leftMarginMm = printLeftMarginMm,
                                                             showCutGuides = printCutGuides,
+                                                            cellTransforms = if (start == 0) printCellTransforms.toList() else emptyList(),
                                                         )
                                                     )
                                                 } finally {
@@ -1822,6 +2002,44 @@ fun GlassEditAppRoot(
                                         GlassChip("Transparent BG", tableTransparent, { tableTransparent = !tableTransparent })
                                         GlassChip("Zoom Whole Image", tableZoomTarget == "image", { tableZoomTarget = "image" })
                                         GlassChip("Zoom Table Only", tableZoomTarget == "table", { tableZoomTarget = "table" })
+                                        GlassChip("Zoom Font Only", tableZoomTarget == "font", { tableZoomTarget = "font" })
+                                    }
+                                    Spacer(Modifier.height(6.dp))
+                                    Text("Table line thickness: ${String.format("%.1f", tableBorderWidth)} px", fontSize = 11.sp, color = palette.primaryInk)
+                                    Slider(value = tableBorderWidth, onValueChange = { tableBorderWidth = it }, valueRange = 0.8f..16f)
+                                    Text("Font size scale: ${(tableFontScale * 100).toInt()}% (or select Zoom Font Only & pinch)", fontSize = 11.sp, color = palette.primaryInk)
+                                    Slider(value = tableFontScale, onValueChange = { tableFontScale = it }, valueRange = 0.45f..3.0f)
+                                    ScrollablePillRow {
+                                        listOf("Sans", "Serif", "Mono").forEach { fam ->
+                                            GlassChip(fam, tableFontFamily == fam, { tableFontFamily = fam })
+                                        }
+                                        GlassChip("Bold", tableFontBold, { tableFontBold = !tableFontBold })
+                                        GlassChip("Italic", tableFontItalic, { tableFontItalic = !tableFontItalic })
+                                        GlassPill(
+                                            text = "Auto-Detect Font",
+                                            accented = true,
+                                            enabled = previewBitmap != null && !isBusy,
+                                            onClick = {
+                                                val src = previewBitmap ?: return@GlassPill
+                                                scope.launch {
+                                                    try {
+                                                        val det = FontStyleDetector.detect(src)
+                                                        tableFontFamily = det.family
+                                                        tableFontBold = det.isBold
+                                                        tableFontItalic = det.isItalic
+                                                        detectedFontSummary = "Detected: ${det.summary} (${(det.confidence * 100).toInt()}%)"
+                                                        toast = "Applied detected font: ${det.summary}"
+                                                    } catch (e: kotlinx.coroutines.CancellationException) {
+                                                        throw e
+                                                    } catch (t: Throwable) {
+                                                        toast = "Font detect failed: ${t.message ?: "Error"}"
+                                                    }
+                                                }
+                                            },
+                                        )
+                                    }
+                                    if (detectedFontSummary != null) {
+                                        Text(detectedFontSummary.orEmpty(), fontSize = 11.sp, color = palette.accentSky)
                                     }
                                     Spacer(Modifier.height(4.dp))
                                     Text("Column width: ${(tableWidth * 100).toInt()}%", fontSize = 11.sp, color = palette.primaryInk)
@@ -2792,6 +3010,54 @@ fun GlassEditAppRoot(
                                                 placeholder = { Text("e.g. password, phone, email") },
                                                 singleLine = true,
                                             )
+                                            Spacer(Modifier.height(6.dp))
+                                            GlassPill(
+                                                text = "Auto-Redact Sensitive (Phone/Email/ID)",
+                                                accented = true,
+                                                enabled = (workingBitmap ?: previewBitmap) != null && !isBusy,
+                                                onClick = {
+                                                    val src = workingBitmap ?: previewBitmap ?: return@GlassPill
+                                                    scope.launch {
+                                                        isBusy = true
+                                                        val ocr = OcrEngine()
+                                                        try {
+                                                            val res = ocr.recognize(src)
+                                                            val tokens = SensitiveRedactor.findSensitiveTokens(
+                                                                text = res.fullText,
+                                                                redactPhones = true,
+                                                                redactEmails = true,
+                                                                redactIdsAndCards = true,
+                                                                redactMpesaRefs = true,
+                                                                customKeywords = blurKeyword,
+                                                            )
+                                                            if (tokens.isEmpty()) {
+                                                                toast = "No sensitive phone, email, ID, or ref tokens detected"
+                                                            } else {
+                                                                pushBitmapUndo(src)
+                                                                var current = src
+                                                                var hits = 0
+                                                                for (tok in tokens) {
+                                                                    if (TextPrivacyProcessor.findKeywordRects(res.blocks, tok).isNotEmpty()) {
+                                                                        val next = TextPrivacyProcessor.blurByKeyword(current, res.blocks, tok)
+                                                                        if (current !== src && current !== next && !current.isRecycled) current.recycle()
+                                                                        current = next
+                                                                        hits++
+                                                                    }
+                                                                }
+                                                                workingBitmap = current
+                                                                toast = "Redacted $hits sensitive token(s)"
+                                                            }
+                                                        } catch (e: kotlinx.coroutines.CancellationException) {
+                                                            throw e
+                                                        } catch (t: Throwable) {
+                                                            toast = "Auto-redact failed: ${t.message ?: "Error"}"
+                                                        } finally {
+                                                            runCatching { ocr.close() }
+                                                            isBusy = false
+                                                        }
+                                                    }
+                                                },
+                                            )
                                         }
                                         if (isHighlight) {
                                             Spacer(Modifier.height(8.dp))
@@ -3421,6 +3687,72 @@ fun GlassEditAppRoot(
                                 }
 
                                 "print_sheet" -> {
+                                    LaunchedEffect(printSheetBmps.size) {
+                                        while (printCellTransforms.size < printSheetBmps.size) {
+                                            printCellTransforms.add(PrintCellTransform())
+                                        }
+                                        if (printActiveSlot >= printSheetBmps.size) {
+                                            printActiveSlot = (printSheetBmps.size - 1).coerceAtLeast(0)
+                                        }
+                                    }
+                                    PrintSheetPreviewCanvas(
+                                        bitmaps = printSheetBmps.toList(),
+                                        pagesPerSheet = printPagesPerSheet,
+                                        wideLeftMargin = printWideLeftMargin,
+                                        leftMarginMm = printLeftMarginMm,
+                                        showCutGuides = printCutGuides,
+                                        cellTransforms = printCellTransforms.toList(),
+                                    )
+                                    Spacer(Modifier.height(10.dp))
+                                    if (printSheetBmps.isNotEmpty()) {
+                                        GlassCard(modifier = Modifier.fillMaxWidth()) {
+                                            Text("Fine-Tune Image Position & Zoom (Sheet 1)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.primaryInk)
+                                            Spacer(Modifier.height(4.dp))
+                                            val maxSlots = minOf(if (printPagesPerSheet >= 4) 4 else 2, printSheetBmps.size)
+                                            ScrollablePillRow {
+                                                for (si in 0 until maxSlots) {
+                                                    GlassChip("Slot ${si + 1}", printActiveSlot == si, { printActiveSlot = si })
+                                                }
+                                                GlassPill("Reset Slot", onClick = {
+                                                    if (printActiveSlot in printCellTransforms.indices) {
+                                                        printCellTransforms[printActiveSlot] = PrintCellTransform()
+                                                    }
+                                                })
+                                            }
+                                            val curTf = printCellTransforms.getOrNull(printActiveSlot) ?: PrintCellTransform()
+                                            Text("Zoom: ${(curTf.scale * 100).toInt()}%", fontSize = 11.sp, color = palette.primaryInk)
+                                            Slider(
+                                                value = curTf.scale,
+                                                onValueChange = { v ->
+                                                    if (printActiveSlot in printCellTransforms.indices) {
+                                                        printCellTransforms[printActiveSlot] = curTf.copy(scale = v)
+                                                    }
+                                                },
+                                                valueRange = 0.4f..3.0f,
+                                            )
+                                            Text("Horizontal Shift: ${(curTf.offsetXNorm * 100).toInt()}%", fontSize = 11.sp, color = palette.primaryInk)
+                                            Slider(
+                                                value = curTf.offsetXNorm,
+                                                onValueChange = { v ->
+                                                    if (printActiveSlot in printCellTransforms.indices) {
+                                                        printCellTransforms[printActiveSlot] = curTf.copy(offsetXNorm = v)
+                                                    }
+                                                },
+                                                valueRange = -0.6f..0.6f,
+                                            )
+                                            Text("Vertical Shift: ${(curTf.offsetYNorm * 100).toInt()}%", fontSize = 11.sp, color = palette.primaryInk)
+                                            Slider(
+                                                value = curTf.offsetYNorm,
+                                                onValueChange = { v ->
+                                                    if (printActiveSlot in printCellTransforms.indices) {
+                                                        printCellTransforms[printActiveSlot] = curTf.copy(offsetYNorm = v)
+                                                    }
+                                                },
+                                                valueRange = -0.6f..0.6f,
+                                            )
+                                        }
+                                        Spacer(Modifier.height(8.dp))
+                                    }
                                     GlassCard(modifier = Modifier.fillMaxWidth()) {
                                         Text(
                                             "Order images for low-cost cyber printing — 2 or 4 pages per ISO A4 sheet with an optional wide left margin for staples, spirals, or laminating.",
@@ -3657,6 +3989,42 @@ fun GlassEditAppRoot(
                                                 else -> Color.White
                                             }
                                             val wmShadowColor = if (watermarkColorName == "Black" || watermarkColorName == "Navy" || watermarkColorName == "Purple") Color.White else Color.Black
+                                            val wmColArgb = when (watermarkColorName) {
+                                                "Black" -> AndroidColor.BLACK
+                                                "Navy" -> AndroidColor.rgb(22, 38, 63)
+                                                "Red" -> AndroidColor.rgb(220, 38, 38)
+                                                "Blue" -> AndroidColor.rgb(37, 99, 235)
+                                                "Green" -> AndroidColor.rgb(22, 163, 74)
+                                                "Gold" -> AndroidColor.rgb(217, 119, 6)
+                                                "Purple" -> AndroidColor.rgb(124, 58, 237)
+                                                "Orange" -> AndroidColor.rgb(234, 88, 12)
+                                                "Gray" -> AndroidColor.rgb(100, 116, 139)
+                                                else -> AndroidColor.WHITE
+                                            }
+                                            var wmBakedPreview by remember(bmp) { mutableStateOf<Bitmap?>(null) }
+                                            LaunchedEffect(bmp, watermarkText, watermarkAlpha, watermarkSize, watermarkPosition, wmColArgb, wmTextOffsetX, wmTextOffsetY, wmTextScale) {
+                                                val baked = WatermarkProcessor.applyTextWatermark(
+                                                    source = bmp,
+                                                    text = watermarkText,
+                                                    alpha = watermarkAlpha.toInt(),
+                                                    textSizeRatio = watermarkSize,
+                                                    position = watermarkPosition,
+                                                    colorArgb = wmColArgb,
+                                                    offsetXNorm = wmTextOffsetX,
+                                                    offsetYNorm = wmTextOffsetY,
+                                                    scaleMultiplier = wmTextScale,
+                                                )
+                                                val prev = wmBakedPreview
+                                                wmBakedPreview = baked
+                                                if (prev != null && prev !== bmp && prev !== baked && !prev.isRecycled) prev.recycle()
+                                            }
+                                            DisposableEffect(bmp) {
+                                                onDispose {
+                                                    val prev = wmBakedPreview
+                                                    wmBakedPreview = null
+                                                    if (prev != null && prev !== bmp && !prev.isRecycled) prev.recycle()
+                                                }
+                                            }
                                             val latestWmZoom by rememberUpdatedState(wmZoom)
                                             val latestWmPanX by rememberUpdatedState(wmPanX)
                                             val latestWmPanY by rememberUpdatedState(wmPanY)
@@ -3705,14 +4073,15 @@ fun GlassEditAppRoot(
                                                                 translationY = wmPanY * size.height
                                                             },
                                                     ) {
-                                                        val wmImgBmp = remember(bmp) { bmp.asImageBitmap() }
+                                                        val wmDisplayBmp = wmBakedPreview ?: bmp
+                                                        val wmImgBmp = remember(wmDisplayBmp) { wmDisplayBmp.asImageBitmap() }
                                                         Image(
                                                             bitmap = wmImgBmp,
                                                             contentDescription = "Watermark preview",
                                                             contentScale = ContentScale.Fit,
                                                             modifier = Modifier.fillMaxSize(),
                                                         )
-                                                        if (watermarkText.isNotBlank()) {
+                                                        if (false /* preview is pixel-exact via WatermarkProcessor */) {
                                                             if (watermarkPosition == WatermarkPosition.TILED) {
                                                                 Column(
                                                                     modifier = Modifier

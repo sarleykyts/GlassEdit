@@ -23,7 +23,7 @@ class AndroidOutputPathProvider(
 
     private val appContext: Context = context.applicationContext
     private val resolver: ContentResolver = appContext.contentResolver
-    private val prefs = appContext.getSharedPreferences("glassedit_prefs", Context.MODE_PRIVATE)
+    private val prefs by lazy { appContext.getSharedPreferences("glassedit_prefs", Context.MODE_PRIVATE) }
 
     val customTreeUriString: String?
         get() = prefs.getString(KEY_CUSTOM_TREE_URI, null)
@@ -69,14 +69,7 @@ class AndroidOutputPathProvider(
         val existingMap = listSafNameMap(treeUri, docId)
         val cleaned = sanitizeFileName(fileName)
         val safeName = if (overwrite) cleaned else makeUnique(cleaned, existingMap.keys)
-        if (overwrite) {
-            existingMap[safeName]?.let { oldDocId ->
-                runCatching {
-                    val oldUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, oldDocId)
-                    DocumentsContract.deleteDocument(resolver, oldUri)
-                }
-            }
-        }
+        val oldDocIdToReplace = if (overwrite) existingMap[safeName] else null
         val newUri = DocumentsContract.createDocument(resolver, parentDocUri, mimeType, safeName)
             ?: return SaveResult.Failure("Could not create document in selected folder")
 
@@ -98,6 +91,16 @@ class AndroidOutputPathProvider(
             return SaveResult.Failure("Failed writing $safeName: ${writeErr.message}", writeErr)
         }
 
+        // Safe-replace: delete prior file ONLY after the new document wrote & flushed cleanly
+        if (oldDocIdToReplace != null) {
+            val newDocId = runCatching { DocumentsContract.getDocumentId(newUri) }.getOrNull()
+            if (newDocId != oldDocIdToReplace) {
+                runCatching {
+                    val oldUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, oldDocIdToReplace)
+                    DocumentsContract.deleteDocument(resolver, oldUri)
+                }
+            }
+        }
         SaveResult.Success(location = newUri.toString(), finalFileName = safeName)
     } catch (ce: CancellationException) {
         throw ce
@@ -137,9 +140,7 @@ class AndroidOutputPathProvider(
     ): SaveResult = try {
         val cleaned = sanitizeFileName(fileName)
         val safeName = if (overwrite) cleaned else makeUnique(cleaned, listExistingNames())
-        if (overwrite) {
-            deleteExistingMediaStoreByName(safeName)
-        }
+        val shouldReplaceExisting = overwrite
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, safeName)
             put(MediaStore.Downloads.MIME_TYPE, mimeType)
@@ -164,6 +165,9 @@ class AndroidOutputPathProvider(
                 put(MediaStore.Downloads.IS_PENDING, 0)
             }
             resolver.update(uri, publishValues, null, null)
+            if (shouldReplaceExisting) {
+                deleteExistingMediaStoreByName(safeName, excludeUri = uri)
+            }
             SaveResult.Success(location = uri.toString(), finalFileName = safeName)
         } catch (ce: CancellationException) {
             runCatching { resolver.delete(uri, null, null) }
@@ -198,10 +202,19 @@ class AndroidOutputPathProvider(
         names
     }.getOrDefault(emptySet())
 
-    private fun deleteExistingMediaStoreByName(displayName: String) {
+    private fun deleteExistingMediaStoreByName(displayName: String, excludeUri: Uri? = null) {
         runCatching {
-            val selection = "${MediaStore.Downloads.DISPLAY_NAME} = ? AND (${MediaStore.Downloads.RELATIVE_PATH} = ? OR ${MediaStore.Downloads.RELATIVE_PATH} LIKE ?)"
-            val args = arrayOf(displayName, DEFAULT_RELATIVE_PATH, "$DEFAULT_RELATIVE_PATH/%")
+            val excludeId = excludeUri?.lastPathSegment?.toLongOrNull()
+            val selection = if (excludeId != null) {
+                "${MediaStore.Downloads._ID} != ? AND ${MediaStore.Downloads.DISPLAY_NAME} = ? AND (${MediaStore.Downloads.RELATIVE_PATH} = ? OR ${MediaStore.Downloads.RELATIVE_PATH} LIKE ?)"
+            } else {
+                "${MediaStore.Downloads.DISPLAY_NAME} = ? AND (${MediaStore.Downloads.RELATIVE_PATH} = ? OR ${MediaStore.Downloads.RELATIVE_PATH} LIKE ?)"
+            }
+            val args = if (excludeId != null) {
+                arrayOf(excludeId.toString(), displayName, DEFAULT_RELATIVE_PATH, "$DEFAULT_RELATIVE_PATH/%")
+            } else {
+                arrayOf(displayName, DEFAULT_RELATIVE_PATH, "$DEFAULT_RELATIVE_PATH/%")
+            }
             resolver.delete(MediaStore.Downloads.EXTERNAL_CONTENT_URI, selection, args)
         }
     }

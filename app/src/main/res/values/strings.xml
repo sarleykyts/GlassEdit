@@ -1,3 +1,7 @@
 <resources>
     <string name="app_name">Croply</string>
+    <string name="shortcut_a4_id">A4 ID Print</string>
+    <string name="shortcut_pdf">PDF Toolkit</string>
+    <string name="shortcut_print_sheet">Print Sheet</string>
+    <string name="shortcut_ocr">OCR Text Copy</string>
 </resources>

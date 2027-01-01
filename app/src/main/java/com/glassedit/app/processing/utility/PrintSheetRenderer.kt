@@ -8,9 +8,15 @@ import android.graphics.RectF
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+data class PrintCellTransform(
+    val offsetXNorm: Float = 0f,
+    val offsetYNorm: Float = 0f,
+    val scale: Float = 1f,
+)
+
 /**
  * Multi-up N-per-sheet ISO A4 imposition renderer (2-up or 4-up)
- * with optional wide left binding margin so staples, spirals, or laminators never clip text.
+ * with optional wide left binding margin, cut guides, and per-cell drag/zoom adjustments.
  */
 object PrintSheetRenderer {
     const val A4_WIDTH_300DPI = 2480
@@ -18,12 +24,13 @@ object PrintSheetRenderer {
 
     suspend fun renderSheet(
         bitmaps: List<Bitmap>,
-        pagesPerSheet: Int = 2,      // 2 or 4
+        pagesPerSheet: Int = 2,
         wideLeftMargin: Boolean = false,
-        leftMarginMm: Float = 22f,   // Used when wideLeftMargin == true
+        leftMarginMm: Float = 22f,
         showCutGuides: Boolean = true,
         sheetWidth: Int = A4_WIDTH_300DPI,
         sheetHeight: Int = A4_HEIGHT_300DPI,
+        cellTransforms: List<PrintCellTransform> = emptyList(),
     ): Bitmap = withContext(Dispatchers.Default) {
         val out = Bitmap.createBitmap(
             sheetWidth.coerceAtLeast(100),
@@ -39,7 +46,7 @@ object PrintSheetRenderer {
 
         val pxPerMmX = out.width / 210f
         val pxPerMmY = out.height / 297f
-        val leftPx = (if (wideLeftMargin) leftMarginMm.coerceIn(12f, 45f) else 6f) * pxPerMmX
+        val leftPx = (if (wideLeftMargin) leftMarginMm.coerceIn(10f, 55f) else 6f) * pxPerMmX
         val rightPx = 6f * pxPerMmX
         val topPx = 6f * pxPerMmY
         val bottomPx = 6f * pxPerMmY
@@ -55,7 +62,7 @@ object PrintSheetRenderer {
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             color = Color.rgb(180, 190, 202)
-            strokeWidth = (out.width / 2480f * 2f).coerceAtLeast(1f)
+            strokeWidth = (out.width / 2480f * 2.5f).coerceAtLeast(1f)
         }
         val marginHintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
@@ -64,7 +71,6 @@ object PrintSheetRenderer {
             pathEffect = android.graphics.DashPathEffect(floatArrayOf(12f, 10f), 0f)
         }
 
-        // Subtle binding gutter marker when wideLeftMargin is enabled (preview/guide only when showCutGuides)
         if (wideLeftMargin && showCutGuides) {
             canvas.drawLine(leftPx - 2f * pxPerMmX, 0f, leftPx - 2f * pxPerMmX, out.height.toFloat(), marginHintPaint)
         }
@@ -77,13 +83,14 @@ object PrintSheetRenderer {
             val c = i % cols
             val sl = leftPx + c * (slotW + gapX)
             val st = topPx + r * (slotH + gapY)
+            val slotRect = RectF(sl, st, sl + slotW, st + slotH)
 
-            // Fit image inside slot preserving aspect ratio (no cropping of document text!)
-            val scale = minOf(slotW / bmp.width.toFloat(), slotH / bmp.height.toFloat())
-            val drawW = bmp.width * scale
-            val drawH = bmp.height * scale
-            val dl = sl + (slotW - drawW) * 0.5f
-            val dt = st + (slotH - drawH) * 0.5f
+            val tf = cellTransforms.getOrNull(i) ?: PrintCellTransform()
+            val fitScale = minOf(slotW / bmp.width.toFloat(), slotH / bmp.height.toFloat())
+            val drawW = bmp.width * fitScale * tf.scale.coerceIn(0.4f, 3.0f)
+            val drawH = bmp.height * fitScale * tf.scale.coerceIn(0.4f, 3.0f)
+            val dl = sl + (slotW - drawW) * 0.5f + tf.offsetXNorm.coerceIn(-0.6f, 0.6f) * slotW
+            val dt = st + (slotH - drawH) * 0.5f + tf.offsetYNorm.coerceIn(-0.6f, 0.6f) * slotH
             val dst = RectF(dl, dt, dl + drawW, dt + drawH)
 
             val safeBmp = if (bmp.config == Bitmap.Config.HARDWARE) {
@@ -92,9 +99,12 @@ object PrintSheetRenderer {
                 bmp
             }
             try {
+                canvas.save()
+                canvas.clipRect(slotRect)
                 canvas.drawBitmap(safeBmp, null, dst, imgPaint)
+                canvas.restore()
                 if (showCutGuides) {
-                    canvas.drawRect(sl, st, sl + slotW, st + slotH, borderPaint)
+                    canvas.drawRect(slotRect, borderPaint)
                 }
             } finally {
                 if (safeBmp !== bmp && !safeBmp.isRecycled) safeBmp.recycle()
