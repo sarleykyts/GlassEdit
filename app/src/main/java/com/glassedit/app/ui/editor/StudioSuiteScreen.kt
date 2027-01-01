@@ -822,7 +822,7 @@ internal fun ColumnScope.StudioSuiteWorkspace(
                                         val outBytes = if (r.targetSizeKb > 0) {
                                             TargetSizeCompressor.compressToTargetBytes(work, r.targetSizeKb * 1024L).bytes
                                         } else {
-                                            ImageIO.encodeClean(work, OutputFormat.JPEG, 92, context.applicationContext.cacheDir)
+                                            ImageIO.encodeClean(work, OutputFormat.JPEG, 92, cacheDir = context.applicationContext.cacheDir)
                                         }
                                         val res = outputProvider.writeBytes("Croply_Recipe_${System.currentTimeMillis()}.jpg", "image/jpeg", outBytes)
                                         onToast(if (res is SaveResult.Success) "Applied '${r.name}' (${outBytes.size / 1024} KB)" else "Failed")

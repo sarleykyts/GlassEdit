@@ -350,7 +350,7 @@ internal fun androidx.compose.foundation.layout.ColumnScope.PdfToolkitWorkspace(
                         accented = false,
                         enabled = pages.isNotEmpty(),
                         onClick = {
-                            for (i in pages.indices) pages[i] = pages[i].copy(accented = true)
+                            for (i in pages.indices) pages[i] = pages[i].copy(selected = true)
                         },
                     )
                     GlassPill(
@@ -358,7 +358,7 @@ internal fun androidx.compose.foundation.layout.ColumnScope.PdfToolkitWorkspace(
                         accented = false,
                         enabled = pages.isNotEmpty(),
                         onClick = {
-                            for (i in pages.indices) pages[i] = pages[i].copy(accented = !pages[i].selected)
+                            for (i in pages.indices) pages[i] = pages[i].copy(selected = !pages[i].selected)
                         },
                     )
                     GlassPill(
@@ -422,7 +422,7 @@ internal fun androidx.compose.foundation.layout.ColumnScope.PdfToolkitWorkspace(
                                     Checkbox(
                                         checked = p.selected,
                                         onCheckedChange = { checked ->
-                                            pages[idx] = p.copy(accented = checked)
+                                            pages[idx] = p.copy(selected = checked)
                                         },
                                         modifier = Modifier
                                             .align(Alignment.TopEnd)
@@ -467,7 +467,7 @@ internal fun androidx.compose.foundation.layout.ColumnScope.PdfToolkitWorkspace(
                             accented = false,
                             enabled = activePage != null,
                             onClick = {
-                                val p = activePage ?: return@GlassPillButton
+                                val p = activePage ?: return@GlassPill
                                 pages[activeIndex] = p.copy(rotationDeg = (p.rotationDeg + 90) % 360)
                             },
                         )
@@ -511,7 +511,7 @@ internal fun androidx.compose.foundation.layout.ColumnScope.PdfToolkitWorkspace(
                     OutlinedTextField(
                         value = stampText,
                         onValueChange = { stampText = it.take(32) },
-                        text = { Text("Stamp text") },
+                        label = { Text("Stamp text") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -520,7 +520,7 @@ internal fun androidx.compose.foundation.layout.ColumnScope.PdfToolkitWorkspace(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         stampColorOptions.forEach { (argb, _) ->
-                            val accented = stampColor == argb
+                            val selected = stampColor == argb
                             Box(
                                 modifier = Modifier
                                     .size(28.dp)

@@ -38,6 +38,8 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -748,111 +750,7 @@ fun GlassEditAppRoot(
                                     sigLayerUri = uri
                                     sigPlaceMode = true
                                     toast = "Imported transparent signature"
-                                } else if (tool.id in STUDIO_TOOL_IDS) {
-                        StudioSuiteWorkspace(
-                            toolId = tool.id,
-                            sourceUri = selectedUri,
-                            sourceBitmap = previewBitmap ?: workingBitmap,
-                            outputProvider = outputProvider,
-                            isBusy = isBusy,
-                            onBusyChange = { isBusy = it },
-                            onToast = { toast = it },
-                            onPickSingleImage = {
-                                singlePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                            },
-                        )
-                    } else if (tool.id == "pdf_toolkit") {
-                        PdfToolkitWorkspace(
-                            pages = pdfPages,
-                            overlaysByPageId = pdfOverlays,
-                            isBusy = isBusy,
-                            onBusyChange = { isBusy = it },
-                            onToast = { toast = it },
-                            onExportMerged = {
-                                scope.launch {
-                                    isBusy = true
-                                    try {
-                                        val selected = pdfPages.filter { it.selected }
-                                        if (selected.isEmpty()) {
-                                            toast = "Select at least one page first"
-                                        } else {
-                                            val bytes = PdfToolkitProcessor.exportMergedPdf(selected, pdfOverlays)
-                                            val ts = System.currentTimeMillis()
-                                            val res = outputProvider.writeBytes("Croply_PDF_Merged_${ts}.pdf", "application/pdf", bytes)
-                                            toast = saveToastMessage(res, outputProvider.displayPath)
-                                        }
-                                    } catch (e: kotlinx.coroutines.CancellationException) {
-                                        throw e
-                                    } catch (t: Throwable) {
-                                        toast = "Merge failed: ${t.message ?: "Error"}"
-                                    } finally {
-                                        isBusy = false
-                                    }
-                                }
-                            },
-                            onExportSplit = {
-                                scope.launch {
-                                    isBusy = true
-                                    try {
-                                        val selected = pdfPages.filter { it.selected }
-                                        if (selected.isEmpty()) {
-                                            toast = "Select at least one page first"
-                                        } else {
-                                            val parts = PdfToolkitProcessor.exportSplitPdfs(selected, pdfOverlays)
-                                            var saved = 0
-                                            parts.forEach { (name, bytes) ->
-                                                val res = outputProvider.writeBytes(name, "application/pdf", bytes)
-                                                if (res is SaveResult.Success) saved++
-                                            }
-                                            toast = "Saved $saved split PDF(s) to ${outputProvider.displayPath}"
-                                        }
-                                    } catch (e: kotlinx.coroutines.CancellationException) {
-                                        throw e
-                                    } catch (t: Throwable) {
-                                        toast = "Split failed: ${t.message ?: "Error"}"
-                                    } finally {
-                                        isBusy = false
-                                    }
-                                }
-                            },
-                            onExportPngs = {
-                                scope.launch {
-                                    isBusy = true
-                                    try {
-                                        val selected = pdfPages.filter { it.selected }
-                                        if (selected.isEmpty()) {
-                                            toast = "Select at least one page first"
-                                        } else {
-                                            val ts = System.currentTimeMillis()
-                                            var saved = 0
-                                            selected.forEachIndexed { idx, page ->
-                                                val bmp = PdfToolkitProcessor.renderPageBitmap(
-                                                    ref = page,
-                                                    maxEdge = 2000,
-                                                    overlays = pdfOverlays[page.id].orEmpty(),
-                                                    forPrint = true,
-                                                )
-                                                try {
-                                                    val bytes = ImageIO.encodeClean(bmp, OutputFormat.PNG, quality = 100, cacheDir = context.applicationContext.cacheDir)
-                                                    val res = outputProvider.writeBytes("Croply_PDF_p${idx + 1}_${ts}.png", "image/png", bytes)
-                                                    if (res is SaveResult.Success) saved++
-                                                } finally {
-                                                    if (!bmp.isRecycled) bmp.recycle()
-                                                }
-                                            }
-                                            toast = "Exported $saved PNG page(s) to ${outputProvider.displayPath}"
-                                        }
-                                    } catch (e: kotlinx.coroutines.CancellationException) {
-                                        throw e
-                                    } catch (t: Throwable) {
-                                        toast = "PNG export failed: ${t.message ?: "Error"}"
-                                    } finally {
-                                        isBusy = false
-                                    }
-                                }
-                            },
-                        )
-                    } else if (tool.id == "a4_id_print") {
+                                } else if (tool.id == "a4_id_print") {
                                     if (a4PickingSide == "back") {
                                         idBackUri = uri
                                         idBackBmp = bmp
@@ -2334,6 +2232,110 @@ fun GlassEditAppRoot(
                                 Text("Hold the preview to compare original vs. retouched.", fontSize = 11.sp, color = palette.secondaryInk)
                             }
                         }
+                    } else if (tool.id in STUDIO_TOOL_IDS) {
+                        StudioSuiteWorkspace(
+                            toolId = tool.id,
+                            sourceUri = selectedUri,
+                            sourceBitmap = previewBitmap ?: workingBitmap,
+                            outputProvider = outputProvider,
+                            isBusy = isBusy,
+                            onBusyChange = { isBusy = it },
+                            onToast = { toast = it },
+                            onPickSingleImage = {
+                                singlePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            },
+                        )
+                    } else if (tool.id == "pdf_toolkit") {
+                        PdfToolkitWorkspace(
+                            pages = pdfPages,
+                            overlaysByPageId = pdfOverlays,
+                            isBusy = isBusy,
+                            onBusyChange = { isBusy = it },
+                            onToast = { toast = it },
+                            onExportMerged = {
+                                scope.launch {
+                                    isBusy = true
+                                    try {
+                                        val selected = pdfPages.filter { it.selected }
+                                        if (selected.isEmpty()) {
+                                            toast = "Select at least one page first"
+                                        } else {
+                                            val bytes = PdfToolkitProcessor.exportMergedPdf(selected, pdfOverlays)
+                                            val ts = System.currentTimeMillis()
+                                            val res = outputProvider.writeBytes("Croply_PDF_Merged_${ts}.pdf", "application/pdf", bytes)
+                                            toast = saveToastMessage(res, outputProvider.displayPath)
+                                        }
+                                    } catch (e: kotlinx.coroutines.CancellationException) {
+                                        throw e
+                                    } catch (t: Throwable) {
+                                        toast = "Merge failed: ${t.message ?: "Error"}"
+                                    } finally {
+                                        isBusy = false
+                                    }
+                                }
+                            },
+                            onExportSplit = {
+                                scope.launch {
+                                    isBusy = true
+                                    try {
+                                        val selected = pdfPages.filter { it.selected }
+                                        if (selected.isEmpty()) {
+                                            toast = "Select at least one page first"
+                                        } else {
+                                            val parts = PdfToolkitProcessor.exportSplitPdfs(selected, pdfOverlays)
+                                            var saved = 0
+                                            parts.forEach { (name, bytes) ->
+                                                val res = outputProvider.writeBytes(name, "application/pdf", bytes)
+                                                if (res is SaveResult.Success) saved++
+                                            }
+                                            toast = "Saved $saved split PDF(s) to ${outputProvider.displayPath}"
+                                        }
+                                    } catch (e: kotlinx.coroutines.CancellationException) {
+                                        throw e
+                                    } catch (t: Throwable) {
+                                        toast = "Split failed: ${t.message ?: "Error"}"
+                                    } finally {
+                                        isBusy = false
+                                    }
+                                }
+                            },
+                            onExportPngs = {
+                                scope.launch {
+                                    isBusy = true
+                                    try {
+                                        val selected = pdfPages.filter { it.selected }
+                                        if (selected.isEmpty()) {
+                                            toast = "Select at least one page first"
+                                        } else {
+                                            val ts = System.currentTimeMillis()
+                                            var saved = 0
+                                            selected.forEachIndexed { idx, page ->
+                                                val bmp = PdfToolkitProcessor.renderPageBitmap(
+                                                    ref = page,
+                                                    maxEdge = 2000,
+                                                    overlays = pdfOverlays[page.id].orEmpty(),
+                                                    forPrint = true,
+                                                )
+                                                try {
+                                                    val bytes = ImageIO.encodeClean(bmp, OutputFormat.PNG, quality = 100, cacheDir = context.applicationContext.cacheDir)
+                                                    val res = outputProvider.writeBytes("Croply_PDF_p${idx + 1}_${ts}.png", "image/png", bytes)
+                                                    if (res is SaveResult.Success) saved++
+                                                } finally {
+                                                    if (!bmp.isRecycled) bmp.recycle()
+                                                }
+                                            }
+                                            toast = "Exported $saved PNG page(s) to ${outputProvider.displayPath}"
+                                        }
+                                    } catch (e: kotlinx.coroutines.CancellationException) {
+                                        throw e
+                                    } catch (t: Throwable) {
+                                        toast = "PNG export failed: ${t.message ?: "Error"}"
+                                    } finally {
+                                        isBusy = false
+                                    }
+                                }
+                            },
+                        )
                     } else if (tool.id == "a4_id_print") {
                         // PINNED A4 ID Print layout — page stays STILL while controls scroll below
                         A4IdPrintCanvas(
