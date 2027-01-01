@@ -3,6 +3,7 @@ package com.glassedit.app.processing.utility
 import android.content.ContentResolver
 import android.net.Uri
 import androidx.exifinterface.media.ExifInterface
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -43,7 +44,7 @@ object ExifInspector {
                 add("Focal Length", ExifInterface.TAG_FOCAL_LENGTH)
                 add("Flash", ExifInterface.TAG_FLASH)
                 val latLong = exif.latLong
-                if (latLong != null) {
+                if (latLong != null && latLong.size >= 2) {
                     fields.add(
                         ExifField(
                             "GPS Location",
@@ -54,6 +55,8 @@ object ExifInspector {
                 }
                 add("GPS Timestamp", ExifInterface.TAG_GPS_TIMESTAMP, sensitive = true)
             }
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (_: Throwable) {
             // Unreadable or non-EXIF image
         }

@@ -63,6 +63,11 @@ object PdfToolkitProcessor {
     ): List<PdfPageRef> = withContext(Dispatchers.IO) {
         val dir = File(context.applicationContext.cacheDir, CACHE_SUBDIR)
         if (!dir.exists()) dir.mkdirs()
+        // Prune stale temp PDFs older than 24h so cache storage stays bounded
+        val cutoff = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
+        dir.listFiles()?.forEach { f ->
+            if (f.isFile && f.lastModified() < cutoff) runCatching { f.delete() }
+        }
         val tempFile = File(dir, "pdf_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}.pdf")
 
         try {
@@ -143,7 +148,10 @@ object PdfToolkitProcessor {
         try {
             val renderer = PdfRenderer(pfd)
             try {
-                val page = renderer.openPage(ref.sourcePageIndex.coerceIn(0, (renderer.pageCount - 1).coerceAtLeast(0)))
+                if (renderer.pageCount <= 0) {
+                    throw IllegalStateException("PDF has no readable pages: ${ref.sourceName}")
+                }
+                val page = renderer.openPage(ref.sourcePageIndex.coerceIn(0, renderer.pageCount - 1))
                 try {
                     val pw = page.width.coerceAtLeast(1)
                     val ph = page.height.coerceAtLeast(1)

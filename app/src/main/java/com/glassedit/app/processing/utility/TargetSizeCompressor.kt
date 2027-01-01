@@ -3,6 +3,7 @@ package com.glassedit.app.processing.utility
 import android.graphics.Bitmap
 import android.os.Build
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 
@@ -45,8 +46,11 @@ object TargetSizeCompressor {
 
         try {
             for (attempt in 0 until 6) {
-                val scaledW = (base.width * scale).toInt().coerceAtLeast(120)
-                val scaledH = (base.height * scale).toInt().coerceAtLeast(120)
+                coroutineContext.ensureActive()
+                val minW = minOf(120, base.width).coerceAtLeast(1)
+                val minH = minOf(120, base.height).coerceAtLeast(1)
+                val scaledW = (base.width * scale).toInt().coerceAtLeast(minW)
+                val scaledH = (base.height * scale).toInt().coerceAtLeast(minH)
                 val candidate = if (scale >= 0.999f) base else Bitmap.createScaledBitmap(base, scaledW, scaledH, true)
                 try {
                     var lo = 12
@@ -54,6 +58,7 @@ object TargetSizeCompressor {
                     var fitBytes: ByteArray? = null
                     var fitQ = lo
                     while (lo <= hi) {
+                        coroutineContext.ensureActive()
                         val mid = (lo + hi) / 2
                         val baos = ByteArrayOutputStream()
                         candidate.compress(fmt, mid, baos)

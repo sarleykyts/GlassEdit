@@ -55,7 +55,7 @@ class BackgroundRemovalEngine(context: Context) {
             val (maskData, maskW, maskH) = runSelfieSegmentationMask(safeSource)
             val fgCoverage = maskData.count { it > 0.5f }.toFloat() / maskData.size.coerceAtLeast(1)
 
-            return@withContext if (fgCoverage >= 0.06f && fgCoverage <= 0.94f) {
+            return@withContext if (maskW > 0 && maskH > 0 && fgCoverage >= 0.06f && fgCoverage <= 0.94f) {
                 val composited = compositeWithResampledMask(safeSource, maskData, maskW, maskH, replacementColor)
                 CutoutResult(
                     bitmap = composited,
@@ -95,7 +95,7 @@ class BackgroundRemovalEngine(context: Context) {
                         alpha[i] = if (buf.remaining() >= 4) buf.float.coerceIn(0f, 1f) else 0f
                     }
                     segmenter.close()
-                    cont.resume(Triple(alpha, mw, mh))
+                    if (cont.isActive) cont.resume(Triple(alpha, mw, mh))
                 }
                 .addOnFailureListener { err ->
                     segmenter.close()

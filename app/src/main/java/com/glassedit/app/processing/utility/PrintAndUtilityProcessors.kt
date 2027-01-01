@@ -15,10 +15,15 @@ import java.util.zip.ZipOutputStream
 
 enum class BlankPaperType(val label: String) {
     RULED("Ruled Lined"),
+    WIDE_RULED("Wide Ruled"),
     GRID("Graph Grid"),
     DOT_GRID("Dot Grid"),
     CORNELL("Cornell Notes"),
     MUSIC_STAFF("Music Staff"),
+    ISOMETRIC("Isometric Grid"),
+    CALLIGRAPHY("Calligraphy"),
+    CHECKLIST("To-Do Checklist"),
+    LEGAL_PAD("Legal Pad"),
 }
 
 data class PrintMetrics(
@@ -103,6 +108,149 @@ object PrintAndUtilityProcessors {
         out
     }
 
+    private fun drawBlankPaperOnCanvas(
+        canvas: Canvas,
+        pageW: Int,
+        pageH: Int,
+        type: BlankPaperType,
+        spacingMm: Float,
+        lineColorArgb: Int,
+    ) {
+        val bg = if (type == BlankPaperType.LEGAL_PAD) Color.rgb(254, 249, 195) else Color.WHITE
+        canvas.drawColor(bg)
+        val ptPerMm = pageW / 210f
+        val effectiveMm = if (type == BlankPaperType.WIDE_RULED) maxOf(spacingMm, 11f) else spacingMm
+        val step = (effectiveMm.coerceIn(4f, 18f) * ptPerMm)
+        val margin = 12f * ptPerMm
+        val strokeScale = (pageW / 595f).coerceAtLeast(0.8f)
+
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = lineColorArgb
+            strokeWidth = 0.75f * strokeScale
+        }
+        val marginPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(225, 115, 115)
+            strokeWidth = 1.05f * strokeScale
+        }
+
+        when (type) {
+            BlankPaperType.RULED, BlankPaperType.WIDE_RULED, BlankPaperType.LEGAL_PAD -> {
+                var y = margin + step * 2f
+                while (y < pageH - margin) {
+                    canvas.drawLine(margin, y, pageW - margin, y, paint)
+                    y += step
+                }
+                val mx = margin + 18f * ptPerMm
+                canvas.drawLine(mx, margin, mx, pageH - margin, marginPaint)
+                if (type == BlankPaperType.LEGAL_PAD) {
+                    canvas.drawLine(mx + 2.2f * ptPerMm, margin, mx + 2.2f * ptPerMm, pageH - margin, marginPaint)
+                }
+            }
+            BlankPaperType.GRID -> {
+                var x = margin
+                while (x <= pageW - margin) {
+                    canvas.drawLine(x, margin, x, pageH - margin, paint)
+                    x += step
+                }
+                var y = margin
+                while (y <= pageH - margin) {
+                    canvas.drawLine(margin, y, pageW - margin, y, paint)
+                    y += step
+                }
+            }
+            BlankPaperType.DOT_GRID -> {
+                paint.style = Paint.Style.FILL
+                var y = margin
+                while (y <= pageH - margin) {
+                    var x = margin
+                    while (x <= pageW - margin) {
+                        canvas.drawCircle(x, y, 1.35f * strokeScale, paint)
+                        x += step
+                    }
+                    y += step
+                }
+            }
+            BlankPaperType.CORNELL -> {
+                val cueX = margin + 52f * ptPerMm
+                val summaryY = pageH - margin - 42f * ptPerMm
+                var y = margin + 22f * ptPerMm
+                while (y < summaryY) {
+                    canvas.drawLine(margin, y, pageW - margin, y, paint)
+                    y += step
+                }
+                canvas.drawLine(cueX, margin + 22f * ptPerMm, cueX, summaryY, marginPaint)
+                canvas.drawLine(margin, summaryY, pageW - margin, summaryY, marginPaint)
+                canvas.drawLine(margin, margin + 22f * ptPerMm, pageW - margin, margin + 22f * ptPerMm, marginPaint)
+            }
+            BlankPaperType.MUSIC_STAFF -> {
+                val lineGap = 6.5f * strokeScale
+                val staffGap = 38f * strokeScale
+                var sy = margin + 24f * strokeScale
+                while (sy + lineGap * 4f < pageH - margin) {
+                    for (i in 0 until 5) {
+                        canvas.drawLine(margin, sy + i * lineGap, pageW - margin, sy + i * lineGap, paint)
+                    }
+                    sy += lineGap * 4f + staffGap
+                }
+            }
+            BlankPaperType.ISOMETRIC -> {
+                val dx = step * 0.866f
+                var x = margin
+                while (x <= pageW - margin) {
+                    canvas.drawLine(x, margin, x, pageH - margin, paint)
+                    x += dx
+                }
+                val diagStep = step
+                var y0 = -pageH.toFloat()
+                while (y0 < pageH * 2f) {
+                    canvas.drawLine(margin, y0, pageW - margin, y0 + (pageW - margin * 2f) * 0.577f, paint)
+                    canvas.drawLine(margin, y0, pageW - margin, y0 - (pageW - margin * 2f) * 0.577f, paint)
+                    y0 += diagStep
+                }
+            }
+            BlankPaperType.CALLIGRAPHY -> {
+                val guidePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = lineColorArgb
+                    strokeWidth = 0.7f * strokeScale
+                    pathEffect = android.graphics.DashPathEffect(floatArrayOf(6f * strokeScale, 4f * strokeScale), 0f)
+                }
+                var y = margin + step * 2f
+                val bandH = step * 2.2f
+                while (y + bandH < pageH - margin) {
+                    canvas.drawLine(margin, y, pageW - margin, y, paint)
+                    canvas.drawLine(margin, y + bandH * 0.35f, pageW - margin, y + bandH * 0.35f, guidePaint)
+                    canvas.drawLine(margin, y + bandH * 0.7f, pageW - margin, y + bandH * 0.7f, paint)
+                    canvas.drawLine(margin, y + bandH, pageW - margin, y + bandH, guidePaint)
+                    y += bandH + step * 0.9f
+                }
+            }
+            BlankPaperType.CHECKLIST -> {
+                paint.style = Paint.Style.STROKE
+                val boxSize = minOf(step * 0.62f, 14f * strokeScale)
+                var y = margin + step * 2f
+                while (y < pageH - margin) {
+                    val rect = RectF(margin, y - boxSize, margin + boxSize, y)
+                    canvas.drawRoundRect(rect, 2f * strokeScale, 2f * strokeScale, paint)
+                    canvas.drawLine(margin + boxSize + 8f * strokeScale, y, pageW - margin, y, paint)
+                    y += step * 1.15f
+                }
+            }
+        }
+    }
+
+    // Live preview bitmap for Blank Paper PDF so users see exact output before exporting
+    suspend fun renderBlankPaperPreview(
+        type: BlankPaperType,
+        spacingMm: Float = 8f,
+        lineColorArgb: Int = Color.rgb(180, 198, 218),
+        widthPx: Int = 595,
+        heightPx: Int = 842,
+    ): Bitmap = withContext(Dispatchers.Default) {
+        val out = Bitmap.createBitmap(widthPx.coerceAtLeast(200), heightPx.coerceAtLeast(280), Bitmap.Config.ARGB_8888)
+        drawBlankPaperOnCanvas(Canvas(out), out.width, out.height, type, spacingMm, lineColorArgb)
+        out
+    }
+
     // #16 Printable Blank A4 Paper Generator (exact 595 x 842 pt)
     suspend fun generateBlankPaperA4Pdf(
         type: BlankPaperType,
@@ -113,80 +261,8 @@ object PrintAndUtilityProcessors {
         try {
             val pageW = 595
             val pageH = 842
-            val ptPerMm = 595f / 210f
-            val step = (spacingMm.coerceIn(4f, 18f) * ptPerMm)
-            val margin = 12f * ptPerMm
-
             val page = pdf.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, 1).create())
-            val canvas = page.canvas
-            canvas.drawColor(Color.WHITE)
-
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = lineColorArgb
-                strokeWidth = 0.75f
-            }
-            val marginPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.rgb(225, 130, 130)
-                strokeWidth = 1.0f
-            }
-
-            when (type) {
-                BlankPaperType.RULED -> {
-                    var y = margin + step * 2f
-                    while (y < pageH - margin) {
-                        canvas.drawLine(margin, y, pageW - margin, y, paint)
-                        y += step
-                    }
-                    canvas.drawLine(margin + 18f * ptPerMm, margin, margin + 18f * ptPerMm, pageH - margin, marginPaint)
-                }
-                BlankPaperType.GRID -> {
-                    var x = margin
-                    while (x <= pageW - margin) {
-                        canvas.drawLine(x, margin, x, pageH - margin, paint)
-                        x += step
-                    }
-                    var y = margin
-                    while (y <= pageH - margin) {
-                        canvas.drawLine(margin, y, pageW - margin, y, paint)
-                        y += step
-                    }
-                }
-                BlankPaperType.DOT_GRID -> {
-                    paint.style = Paint.Style.FILL
-                    var y = margin
-                    while (y <= pageH - margin) {
-                        var x = margin
-                        while (x <= pageW - margin) {
-                            canvas.drawCircle(x, y, 1.35f, paint)
-                            x += step
-                        }
-                        y += step
-                    }
-                }
-                BlankPaperType.CORNELL -> {
-                    val cueX = margin + 52f * ptPerMm
-                    val summaryY = pageH - margin - 42f * ptPerMm
-                    var y = margin + 22f * ptPerMm
-                    while (y < summaryY) {
-                        canvas.drawLine(margin, y, pageW - margin, y, paint)
-                        y += step
-                    }
-                    canvas.drawLine(cueX, margin + 22f * ptPerMm, cueX, summaryY, marginPaint)
-                    canvas.drawLine(margin, summaryY, pageW - margin, summaryY, marginPaint)
-                    canvas.drawLine(margin, margin + 22f * ptPerMm, pageW - margin, margin + 22f * ptPerMm, marginPaint)
-                }
-                BlankPaperType.MUSIC_STAFF -> {
-                    val lineGap = 6.5f
-                    val staffGap = 38f
-                    var sy = margin + 24f
-                    while (sy + lineGap * 4f < pageH - margin) {
-                        for (i in 0 until 5) {
-                            canvas.drawLine(margin, sy + i * lineGap, pageW - margin, sy + i * lineGap, paint)
-                        }
-                        sy += lineGap * 4f + staffGap
-                    }
-                }
-            }
+            drawBlankPaperOnCanvas(page.canvas, pageW, pageH, type, spacingMm, lineColorArgb)
             pdf.finishPage(page)
             val out = ByteArrayOutputStream()
             pdf.writeTo(out)
@@ -246,46 +322,71 @@ object PrintAndUtilityProcessors {
         return PrintMetrics(w300, h300, w150, h150, mp, rec)
     }
 
-    // #19 Before / After Comparison Exporter
+    // #19 Before / After Comparison Exporter (preserves original image aspect ratios — zero squishing)
     suspend fun renderBeforeAfter(
         before: Bitmap,
         after: Bitmap,
         splitOverlay: Boolean = false,
         showLabels: Boolean = true,
     ): Bitmap = withContext(Dispatchers.Default) {
-        val targetW = 1600
-        val targetH = (targetW * (after.height.toFloat() / after.width.coerceAtLeast(1))).toInt().coerceIn(200, 2200)
-        val out = Bitmap.createBitmap(if (splitOverlay) targetW else targetW + 12, targetH, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(out)
-        canvas.drawColor(Color.WHITE)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-
+        val out: Bitmap
+        var afterLabelX = 24f
         if (splitOverlay) {
+            val targetW = maxOf(before.width, after.width).coerceIn(400, 1800)
+            val targetH = (targetW * (after.height.toFloat() / after.width.coerceAtLeast(1))).toInt().coerceIn(240, 2200)
+            out = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(out)
+            canvas.drawColor(Color.WHITE)
             val half = targetW / 2
+            afterLabelX = half + 24f
+            fun drawCenterCrop(bmp: Bitmap) {
+                val scale = maxOf(targetW.toFloat() / bmp.width.coerceAtLeast(1), targetH.toFloat() / bmp.height.coerceAtLeast(1))
+                val dw = bmp.width * scale
+                val dh = bmp.height * scale
+                val dx = (targetW - dw) * 0.5f
+                val dy = (targetH - dh) * 0.5f
+                canvas.drawBitmap(bmp, null, RectF(dx, dy, dx + dw, dy + dh), paint)
+            }
             canvas.save()
             canvas.clipRect(0, 0, half, targetH)
-            canvas.drawBitmap(before, null, RectF(0f, 0f, targetW.toFloat(), targetH.toFloat()), paint)
+            drawCenterCrop(before)
             canvas.restore()
             canvas.save()
             canvas.clipRect(half, 0, targetW, targetH)
-            canvas.drawBitmap(after, null, RectF(0f, 0f, targetW.toFloat(), targetH.toFloat()), paint)
+            drawCenterCrop(after)
             canvas.restore()
             val line = Paint().apply { color = Color.WHITE; strokeWidth = 6f }
             canvas.drawLine(half.toFloat(), 0f, half.toFloat(), targetH.toFloat(), line)
         } else {
-            val cellW = (targetW - 12) / 2f
-            canvas.drawBitmap(before, null, RectF(0f, 0f, cellW, targetH.toFloat()), paint)
-            canvas.drawBitmap(after, null, RectF(cellW + 12f, 0f, targetW.toFloat() + 12f, targetH.toFloat()), paint)
+            // Side-by-side at TRUE original proportions (height-aligned, zero distortion)
+            val gap = 14
+            val refH = maxOf(before.height, after.height).coerceIn(320, 1600)
+            val rawW1 = (before.width.toFloat() / before.height.coerceAtLeast(1)) * refH
+            val rawW2 = (after.width.toFloat() / after.height.coerceAtLeast(1)) * refH
+            val maxTotalW = 2400f
+            val fit = minOf(1f, (maxTotalW - gap) / (rawW1 + rawW2).coerceAtLeast(1f))
+            val w1 = (rawW1 * fit).toInt().coerceAtLeast(1)
+            val w2 = (rawW2 * fit).toInt().coerceAtLeast(1)
+            val hOut = (refH * fit).toInt().coerceAtLeast(1)
+            out = Bitmap.createBitmap(w1 + gap + w2, hOut, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(out)
+            canvas.drawColor(Color.WHITE)
+            canvas.drawBitmap(before, null, RectF(0f, 0f, w1.toFloat(), hOut.toFloat()), paint)
+            canvas.drawBitmap(after, null, RectF((w1 + gap).toFloat(), 0f, (w1 + gap + w2).toFloat(), hOut.toFloat()), paint)
+            afterLabelX = (w1 + gap + 24).toFloat()
         }
         if (showLabels) {
+            val canvas = Canvas(out)
+            val labelSize = (out.height * 0.042f).coerceIn(22f, 44f)
             val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.WHITE
-                textSize = 36f
+                textSize = labelSize
                 typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
                 setShadowLayer(6f, 2f, 2f, Color.BLACK)
             }
-            canvas.drawText("BEFORE", 24f, 54f, tp)
-            canvas.drawText("AFTER", out.width * 0.5f + 24f, 54f, tp)
+            canvas.drawText("BEFORE", 24f, labelSize + 18f, tp)
+            canvas.drawText("AFTER", afterLabelX, labelSize + 18f, tp)
         }
         out
     }
@@ -338,7 +439,16 @@ object PrintAndUtilityProcessors {
                     val dh = bmp.height * scale
                     val dl = x + (cellW - dw) * 0.5f
                     val dt = y + (imgH - dh) * 0.5f
-                    canvas.drawBitmap(bmp, null, RectF(dl, dt, dl + dw, dt + dh), paint)
+                    if (!bmp.isRecycled && bmp.width > 0 && bmp.height > 0) {
+                        val safeBmp = if (bmp.config == Bitmap.Config.HARDWARE) {
+                            bmp.copy(Bitmap.Config.ARGB_8888, false)
+                        } else bmp
+                        try {
+                            canvas.drawBitmap(safeBmp, null, RectF(dl, dt, dl + dw, dt + dh), paint)
+                        } finally {
+                            if (safeBmp !== bmp && !safeBmp.isRecycled) safeBmp.recycle()
+                        }
+                    }
                     canvas.drawText(label.take(22), x + cellW * 0.5f, y + cellH - 5f, tp)
                     idx++
                 }
@@ -359,7 +469,7 @@ object PrintAndUtilityProcessors {
         ZipOutputStream(baos).use { zos ->
             val used = mutableSetOf<String>()
             for ((rawName, bytes) in files) {
-                var safeName = rawName.replace(Regex("[^A-Za-z0-9._-]"), "_").ifEmpty { "file.bin" }
+                var safeName = rawName.replace("..", "_").replace(Regex("[^A-Za-z0-9._-]"), "_").trimStart('.').ifEmpty { "file.bin" }
                 if (!used.add(safeName)) {
                     val base = safeName.substringBeforeLast('.')
                     val ext = safeName.substringAfterLast('.', "")

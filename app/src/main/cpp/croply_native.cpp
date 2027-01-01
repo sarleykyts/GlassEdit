@@ -35,7 +35,7 @@ inline uint32_t packRGBA(uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
 class BitmapLockGuard {
 public:
     BitmapLockGuard(JNIEnv* env, jobject bmp) : env_(env), bmp_(bmp) {
-        if (AndroidBitmap_getInfo(env_, bmp_, &info_) != ANDROID_BITMAP_RESULT_SUCCESS) {
+        if (env_ == nullptr || bmp_ == nullptr || AndroidBitmap_getInfo(env_, bmp_, &info_) != ANDROID_BITMAP_RESULT_SUCCESS) {
             return;
         }
         if (info_.format != ANDROID_BITMAP_FORMAT_RGBA_8888) {

@@ -26,6 +26,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.input.pointer.pointerInteropFilter
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -101,8 +109,6 @@ val STUDIO_TOOL_IDS = setOf(
     "before_after",
     "contact_sheet",
     "batch_zip",
-    "saved_recipes",
-    "target_compress",
 )
 
 @Composable
@@ -130,6 +136,10 @@ internal fun ColumnScope.StudioSuiteWorkspace(
     var loupeVisible by remember { mutableStateOf(false) }
     var loupeX by remember { mutableFloatStateOf(0.5f) }
     var loupeY by remember { mutableFloatStateOf(0.5f) }
+    var exportBaseName by remember(toolId) { mutableStateOf("") }
+    var compareHolding by remember(toolId) { mutableStateOf(false) }
+    var dpiCustomW by remember(sourceBitmap) { mutableStateOf(sourceBitmap?.width?.toString() ?: "") }
+    var dpiCustomH by remember(sourceBitmap) { mutableStateOf(sourceBitmap?.height?.toString() ?: "") }
 
     val multiPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(20)
@@ -222,14 +232,33 @@ internal fun ColumnScope.StudioSuiteWorkspace(
         }
     }
 
+    LaunchedEffect(toolId, paperType, paperSpacingMm) {
+        if (toolId == "blank_paper") {
+            resultBmp = PrintAndUtilityProcessors.renderBlankPaperPreview(paperType, paperSpacingMm)
+        }
+    }
+
+    LaunchedEffect(toolId, multiBmps.size, splitOverlay) {
+        if (toolId == "before_after" && multiBmps.size >= 2) {
+            try {
+                resultBmp = PrintAndUtilityProcessors.renderBeforeAfter(multiBmps[0], multiBmps[1], splitOverlay)
+            } catch (e: CancellationException) { throw e } catch (t: Throwable) { onToast("Compare failed: ${t.message ?: "Error"}") }
+        }
+    }
+
+    fun resolvedFileName(defaultPrefix: String, ext: String): String {
+        val cleaned = exportBaseName.trim().replace("..", "_").replace(Regex("[^A-Za-z0-9._-]"), "_")
+        return if (cleaned.isNotEmpty()) "${cleaned}.${ext}" else "${defaultPrefix}_${System.currentTimeMillis()}.${ext}"
+    }
+
     suspend fun saveBitmapPng(bmp: Bitmap, prefix: String) {
         val bytes = ImageIO.encodeClean(bmp, OutputFormat.PNG, quality = 100, cacheDir = context.applicationContext.cacheDir)
-        val res = outputProvider.writeBytes("${prefix}_${System.currentTimeMillis()}.png", OutputFormat.PNG.mimeType, bytes)
+        val res = outputProvider.writeBytes(resolvedFileName(prefix, "png"), OutputFormat.PNG.mimeType, bytes)
         onToast(if (res is SaveResult.Success) "Saved ${res.finalFileName} to ${outputProvider.displayPath}" else "Save failed")
     }
 
     // Pinned preview area at top
-    val needsPreview = toolId !in setOf("blank_paper", "batch_zip", "saved_recipes")
+    val needsPreview = toolId !in setOf("batch_zip")
     if (needsPreview) {
         Box(
             modifier = Modifier
@@ -286,7 +315,7 @@ internal fun ColumnScope.StudioSuiteWorkspace(
                 },
             contentAlignment = Alignment.Center,
         ) {
-            val bmp = resultBmp
+            val bmp = if (compareHolding && sourceBitmap != null) sourceBitmap else resultBmp
             if (bmp != null && !bmp.isRecycled) {
                 Image(
                     bitmap = bmp.asImageBitmap(),
@@ -329,7 +358,49 @@ internal fun ColumnScope.StudioSuiteWorkspace(
                 }
             }
         }
-        Spacer(Modifier.height(10.dp))
+        if (toolId != "blank_paper" && resultBmp != null) {
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (sourceBitmap != null && resultBmp !== sourceBitmap) {
+                    val holdSrc = remember { MutableInteractionSource() }
+                    val isHeld by holdSrc.collectIsPressedAsState()
+                    LaunchedEffect(isHeld) { compareHolding = isHeld }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (compareHolding) palette.accentSky else palette.surfaceTint)
+                            .border(1.dp, palette.edgeHighlight, RoundedCornerShape(50))
+                            .clickable(interactionSource = holdSrc, indication = null, onClick = {})
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                    ) {
+                        Text(
+                            text = if (compareHolding) "Original" else "Hold Compare",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (compareHolding) Color.White else palette.primaryInk,
+                        )
+                    }
+                }
+                Text("Zoom ${String.format("%.1f", previewZoom)}×", fontSize = 11.sp, color = palette.secondaryInk)
+                Slider(
+                    value = previewZoom,
+                    onValueChange = {
+                        previewZoom = it
+                        if (it <= 1.01f) previewPan = Offset.Zero
+                    },
+                    valueRange = 1f..4f,
+                    modifier = Modifier.weight(1f),
+                )
+                if (previewZoom > 1.05f) {
+                    GlassChip("Reset", false, { previewZoom = 1f; previewPan = Offset.Zero })
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
     }
 
     // Scrollable controls tailored to active tool
@@ -340,6 +411,16 @@ internal fun ColumnScope.StudioSuiteWorkspace(
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            OutlinedTextField(
+                value = exportBaseName,
+                onValueChange = { exportBaseName = it.take(64) },
+                label = { Text("Rename export file (optional)") },
+                placeholder = { Text("e.g. my_document_v1") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         when (toolId) {
             "photocopier" -> {
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
@@ -384,6 +465,43 @@ internal fun ColumnScope.StudioSuiteWorkspace(
                         GlassPill("Pick Screenshots (${multiBmps.size})", accented = true, onClick = {
                             multiPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                         })
+                    }
+                    if (multiBmps.isNotEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text("Selected Screenshots (${multiBmps.size}):", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = palette.secondaryInk)
+                        Spacer(Modifier.height(4.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            itemsIndexed(multiBmps) { idx, thumb ->
+                                if (!thumb.isRecycled) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(64.dp, 88.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(Color(0xFF141820))
+                                            .border(1.dp, palette.edgeHighlight, RoundedCornerShape(8.dp)),
+                                    ) {
+                                        Image(
+                                            bitmap = remember(thumb) { thumb.asImageBitmap() },
+                                            contentDescription = "Screenshot ${idx + 1}",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                        Text(
+                                            text = "${idx + 1}",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            modifier = Modifier
+                                                .align(Alignment.TopStart)
+                                                .padding(3.dp)
+                                                .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(4.dp))
+                                                .padding(horizontal = 4.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
                     }
                     Text("Trim top overlap per image: ${stitchOverlap.toInt()} px", fontSize = 11.sp, color = palette.primaryInk)
                     Slider(value = stitchOverlap, onValueChange = { stitchOverlap = it }, valueRange = 0f..320f)
@@ -628,7 +746,7 @@ internal fun ColumnScope.StudioSuiteWorkspace(
                             onBusyChange(true)
                             try {
                                 val bytes = PrintAndUtilityProcessors.generateBlankPaperA4Pdf(paperType, paperSpacingMm)
-                                val res = outputProvider.writeBytes("Croply_${paperType.name}_${paperSpacingMm.toInt()}mm.pdf", "application/pdf", bytes)
+                                val res = outputProvider.writeBytes(resolvedFileName("Croply_${paperType.name}_${paperSpacingMm.toInt()}mm", "pdf"), "application/pdf", bytes)
                                 onToast(if (res is SaveResult.Success) "Saved ${res.finalFileName}" else "Export failed")
                             } catch (e: CancellationException) { throw e } catch (t: Throwable) { onToast("Error: ${t.message ?: "Failed"}") } finally { onBusyChange(false) }
                         }
@@ -674,6 +792,59 @@ internal fun ColumnScope.StudioSuiteWorkspace(
                         Text("At 150 DPI (Standard Print): ${String.format("%.1f", m.widthCmAt150)} × ${String.format("%.1f", m.heightCmAt150)} cm", fontSize = 12.sp, color = palette.primaryInk)
                         Spacer(Modifier.height(4.dp))
                         Text(m.recommendation, fontSize = 12.sp, color = palette.accentSky)
+                        Spacer(Modifier.height(10.dp))
+                        Text("Custom Pixel Size & Export", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.primaryInk)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedTextField(
+                                value = dpiCustomW,
+                                onValueChange = { dpiCustomW = it.filter(Char::isDigit).take(5) },
+                                label = { Text("Width px") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                            OutlinedTextField(
+                                value = dpiCustomH,
+                                onValueChange = { dpiCustomH = it.filter(Char::isDigit).take(5) },
+                                label = { Text("Height px") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        val cw = dpiCustomW.toIntOrNull()?.coerceIn(16, 8000)
+                        val ch = dpiCustomH.toIntOrNull()?.coerceIn(16, 8000)
+                        if (cw != null && ch != null) {
+                            val cm = PrintAndUtilityProcessors.calculatePrintMetrics(cw, ch)
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "Custom Print @ 300 DPI: ${String.format("%.1f", cm.widthCmAt300)} × ${String.format("%.1f", cm.heightCmAt300)} cm",
+                                fontSize = 11.sp,
+                                color = palette.secondaryInk,
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        GlassPill(
+                            text = "Export Custom Size PNG",
+                            accented = true,
+                            enabled = cw != null && ch != null && !isBusy,
+                            onClick = {
+                                val tw = cw ?: return@GlassPill
+                                val th = ch ?: return@GlassPill
+                                scope.launch {
+                                    onBusyChange(true)
+                                    try {
+                                        val resized = Bitmap.createScaledBitmap(bmp, tw, th, true)
+                                        try {
+                                            resultBmp = resized
+                                            saveBitmapPng(resized, "Croply_${tw}x${th}")
+                                        } catch (e: CancellationException) { throw e }
+                                    } catch (e: CancellationException) { throw e } catch (t: Throwable) {
+                                        onToast("Resize failed: ${t.message ?: "Error"}")
+                                    } finally {
+                                        onBusyChange(false)
+                                    }
+                                }
+                            },
+                        )
                     }
                 }
             }
@@ -692,7 +863,7 @@ internal fun ColumnScope.StudioSuiteWorkspace(
                         GlassPill("Render Comparison", accented = true, enabled = multiBmps.size >= 2 && !isBusy, onClick = {
                             scope.launch {
                                 onBusyChange(true)
-                                try { resultBmp = PrintAndUtilityProcessors.renderBeforeAfter(multiBmps[0], multiBmps[1], splitOverlay) }
+                                try { resultBmp = PrintAndUtilityProcessors.renderBeforeAfter(multiBmps[0], multiBmps[1], splitOverlay) } catch (e: CancellationException) { throw e } catch (t: Throwable) { onToast("Error: ${t.message ?: "Failed"}") }
                                 finally { onBusyChange(false) }
                             }
                         })
@@ -709,6 +880,32 @@ internal fun ColumnScope.StudioSuiteWorkspace(
                     Text("Contact Sheet / Index PDF", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.primaryInk)
                     Text("Pick multiple photos to build a labeled A4 thumbnail index PDF.", fontSize = 11.sp, color = palette.secondaryInk)
                     Spacer(Modifier.height(6.dp))
+                    if (multiBmps.isNotEmpty()) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp)) {
+                            itemsIndexed(multiBmps) { idx, thumb ->
+                                if (!thumb.isRecycled) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Image(
+                                            bitmap = remember(thumb) { thumb.asImageBitmap() },
+                                            contentDescription = "Photo ${idx + 1}",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .size(64.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .border(1.dp, palette.edgeHighlight, RoundedCornerShape(8.dp)),
+                                        )
+                                        Text(
+                                            text = multiUris.getOrNull(idx)?.let { resolveName(context, it) }?.take(10) ?: "#${idx + 1}",
+                                            fontSize = 9.sp,
+                                            color = palette.secondaryInk,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                     ScrollablePillRow {
                         GlassPill("Pick Photos (${multiBmps.size})", accented = true, onClick = {
                             multiPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -722,7 +919,7 @@ internal fun ColumnScope.StudioSuiteWorkspace(
                                         nm to b
                                     }
                                     val pdf = PrintAndUtilityProcessors.generateContactSheetPdf(pairs, cols = 3)
-                                    val res = outputProvider.writeBytes("Croply_ContactSheet_${System.currentTimeMillis()}.pdf", "application/pdf", pdf)
+                                    val res = outputProvider.writeBytes(resolvedFileName("Croply_ContactSheet", "pdf"), "application/pdf", pdf)
                                     onToast(if (res is SaveResult.Success) "Saved ${res.finalFileName}" else "Export failed")
                                 } catch (e: CancellationException) { throw e } catch (t: Throwable) { onToast("Error: ${t.message ?: "Failed"}") } finally { onBusyChange(false) }
                             }

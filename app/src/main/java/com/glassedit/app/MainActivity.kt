@@ -1,5 +1,6 @@
 package com.glassedit.app
 
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color as AndroidColor
@@ -42,7 +43,7 @@ class MainActivity : ComponentActivity() {
             splashScreen.setOnExitAnimationListener { splashView -> splashView.remove() }
         }
         enableEdgeToEdge()
-        consumeIntent(intent)
+        if (savedInstanceState == null) consumeIntent(intent)
 
         val prefs = applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val savedName = prefs.getString(KEY_THEME_MODE, GlassThemeMode.GLACIER.name)
@@ -104,7 +105,7 @@ class MainActivity : ComponentActivity() {
                     @Suppress("DEPRECATION")
                     intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
                 }
-                if (uri != null) {
+                if (uri != null && uri.scheme == ContentResolver.SCHEME_CONTENT) {
                     pendingSharedUris.value = listOf(uri)
                 }
             }
@@ -115,8 +116,9 @@ class MainActivity : ComponentActivity() {
                     @Suppress("DEPRECATION")
                     intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
                 }
-                if (!uris.isNullOrEmpty()) {
-                    pendingSharedUris.value = uris.toList()
+                val safeUris = uris?.filter { it.scheme == ContentResolver.SCHEME_CONTENT }.orEmpty()
+                if (safeUris.isNotEmpty()) {
+                    pendingSharedUris.value = safeUris
                 }
             }
         }

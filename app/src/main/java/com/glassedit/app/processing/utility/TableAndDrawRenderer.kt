@@ -80,6 +80,7 @@ object TableAndDrawRenderer {
             }
             val wPx = (s.widthNorm * minDim).coerceAtLeast(3f)
             paint.strokeWidth = wPx
+            if (s.points.isEmpty()) continue
             if (s.points.size == 1) {
                 val (nx, ny) = s.points.first()
                 paint.style = Paint.Style.FILL

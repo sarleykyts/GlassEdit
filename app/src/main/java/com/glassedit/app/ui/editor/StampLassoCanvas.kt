@@ -66,6 +66,9 @@ fun StampLassoCanvas(
     var panXNorm by remember { mutableFloatStateOf(0f) }
     var panYNorm by remember { mutableFloatStateOf(0f) }
     var boxSize by remember { mutableStateOf(IntSize.Zero) }
+    var loupeVisible by remember { mutableStateOf(false) }
+    var loupeX by remember { mutableFloatStateOf(0.5f) }
+    var loupeY by remember { mutableFloatStateOf(0.5f) }
 
     val latestZoom by rememberUpdatedState(zoom)
     val latestPanX by rememberUpdatedState(panXNorm)
@@ -121,11 +124,14 @@ fun StampLassoCanvas(
                             }
 
                             lassoPoints.clear()
-                            lassoPoints.add(toNorm(down.position))
+                            val startPt = toNorm(down.position)
+                            lassoPoints.add(startPt)
+                            loupeX = startPt.first; loupeY = startPt.second; loupeVisible = true
                             var event = awaitPointerEvent()
                             while (event.changes.any { it.pressed }) {
                                 val change = event.changes.firstOrNull() ?: break
                                 val pt = toNorm(change.position)
+                                loupeX = pt.first; loupeY = pt.second
                                 val last = lassoPoints.lastOrNull()
                                 if (last == null || (pt.first - last.first) * (pt.first - last.first) + (pt.second - last.second) * (pt.second - last.second) > 0.000012f) {
                                     lassoPoints.add(pt)
@@ -133,6 +139,7 @@ fun StampLassoCanvas(
                                 change.consume()
                                 event = awaitPointerEvent()
                             }
+                            loupeVisible = false
                             if (lassoPoints.size >= 4) {
                                 currentCb(lassoPoints.toList())
                             }
@@ -194,6 +201,14 @@ fun StampLassoCanvas(
                     }
                 }
             }
+            PrecisionLoupeOverlay(
+                bitmap = bitmap,
+                focusXNorm = loupeX,
+                focusYNorm = loupeY,
+                visible = loupeVisible && outlineMode,
+                magnification = 3.0f,
+                modifier = Modifier.fillMaxSize(),
+            )
         }
 
         Spacer(Modifier.height(2.dp))

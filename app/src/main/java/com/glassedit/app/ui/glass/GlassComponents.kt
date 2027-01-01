@@ -252,20 +252,14 @@ fun GlassCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val palette = LocalGlassPalette.current
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed && onClick != null) 0.96f else 1f, tween(80), label = "card_scale")
-
     val clickMod = if (onClick != null) {
-        Modifier.clickable(interactionSource = interaction, indication = null, onClick = onClick)
+        Modifier.clickable(onClick = onClick)
     } else {
         Modifier
     }
 
     GlassSurface(
-        modifier = modifier
-            .scale(scale)
-            .then(clickMod),
+        modifier = modifier.then(clickMod),
         shape = RoundedCornerShape(18.dp),
         tint = palette.cardTint,
         borderColor = palette.edgeHighlight,

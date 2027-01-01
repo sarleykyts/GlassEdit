@@ -103,6 +103,8 @@ import com.glassedit.app.processing.utility.FreehandDrawStroke
 import com.glassedit.app.processing.utility.IdCardPlacement
 import com.glassedit.app.processing.utility.RetouchProcessor
 import com.glassedit.app.processing.utility.TableAndDrawRenderer
+import com.glassedit.app.processing.utility.TargetSizeCompressor
+import com.glassedit.app.processing.utility.CreativeStudioProcessors
 import com.glassedit.app.processing.utility.TableSpec
 import com.glassedit.app.processing.utility.TextStickerSpec
 import com.glassedit.app.processing.utility.PdfExporter
@@ -1290,6 +1292,34 @@ fun GlassEditAppRoot(
                                     }
 
                                     "crop_rotate" -> {
+                                    previewBitmap?.let { trimSrc ->
+                                        GlassCard(modifier = Modifier.fillMaxWidth()) {
+                                            Text("Auto-Trim Solid Borders", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.primaryInk)
+                                            Spacer(Modifier.height(4.dp))
+                                            GlassPill(
+                                                text = "Auto-Trim White/Black Margins",
+                                                accented = false,
+                                                enabled = !isBusy,
+                                                onClick = {
+                                                    scope.launch {
+                                                        isBusy = true
+                                                        try {
+                                                            val trimmed = CreativeStudioProcessors.autoTrimSolidBorders(trimSrc)
+                                                            workingBitmap = trimmed
+                                                            previewBitmap = trimmed
+                                                            rotatedCropSource = trimmed
+                                                            toast = "Borders trimmed (${trimmed.width}×${trimmed.height})"
+                                                        } catch (e: Throwable) {
+                                                            if (e is kotlinx.coroutines.CancellationException) throw e
+                                                            toast = "Trim failed: ${e.message ?: "Error"}"
+                                                        } finally {
+                                                            isBusy = false
+                                                        }
+                                                    }
+                                                },
+                                            )
+                                        }
+                                    }
                                         val src = selectedUri?.let { ImageIO.decodeFull(context.contentResolver, it) } ?: previewBitmap ?: return@launch
                                         val totalAngle = rotationBase + rotationFine
                                         val rotated = if (totalAngle % 360f != 0f) TransformProcessor.rotate(src, totalAngle) else src
@@ -2552,10 +2582,43 @@ fun GlassEditAppRoot(
                             }
                         }
                     } else if (tool.id == "adjust") {
+                        var curveR by remember { mutableFloatStateOf(1f) }
+                        var curveG by remember { mutableFloatStateOf(1f) }
+                        var curveB by remember { mutableFloatStateOf(1f) }
                         GlassPill(
                             text = if (selectedUri == null) "Pick Image" else "Change Image",
                             onClick = { singlePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                         )
+                        (workingBitmap ?: previewBitmap)?.let { curveSrc ->
+                            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                                Text("RGB Curves & Tone", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.primaryInk)
+                                Text("Red ${String.format("%.2f", curveR)} · Green ${String.format("%.2f", curveG)} · Blue ${String.format("%.2f", curveB)}", fontSize = 11.sp, color = palette.secondaryInk)
+                                Slider(value = curveR, onValueChange = { curveR = it }, valueRange = 0.5f..1.8f)
+                                Slider(value = curveG, onValueChange = { curveG = it }, valueRange = 0.5f..1.8f)
+                                Slider(value = curveB, onValueChange = { curveB = it }, valueRange = 0.5f..1.8f)
+                                GlassPill(
+                                    text = "Apply RGB Curves",
+                                    accented = true,
+                                    enabled = !isBusy,
+                                    onClick = {
+                                        scope.launch {
+                                            isBusy = true
+                                            try {
+                                                val graded = CreativeStudioProcessors.applyRgbCurvesAndSplitTone(curveSrc, curveR, curveG, curveB, 1.0f, 0f, 0f)
+                                                workingBitmap = graded
+                                                previewBitmap = graded
+                                                toast = "RGB curves applied!"
+                                            } catch (e: Throwable) {
+                                                if (e is kotlinx.coroutines.CancellationException) throw e
+                                                toast = "Error: ${e.message ?: "Failed"}"
+                                            } finally {
+                                                isBusy = false
+                                            }
+                                        }
+                                    },
+                                )
+                            }
+                        }
                         (workingBitmap ?: previewBitmap)?.let { bmp ->
                             CompareImageView(
                                 editedBitmap = bmp,
@@ -2714,6 +2777,14 @@ fun GlassEditAppRoot(
                                             batchPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                                         })
                                     }
+                                }
+
+                                "print_sheet" -> {
+                                    GlassPill(
+                                        text = if (printSheetBmps.isEmpty()) "Select Pages (2–20)" else "Replace Pages (${printSheetBmps.size})",
+                                        accented = printSheetBmps.isEmpty(),
+                                        onClick = { batchPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                                    )
                                 }
 
                                 else -> {
@@ -3686,6 +3757,37 @@ fun GlassEditAppRoot(
                                             }
                                         }
                                     }
+                                    previewBitmap?.let { memeSrc ->
+                                        var memeTopText by remember { mutableStateOf("") }
+                                        var memeBotText by remember { mutableStateOf("") }
+                                        GlassCard(modifier = Modifier.fillMaxWidth()) {
+                                            Text("Meme & Caption Bars", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.primaryInk)
+                                            OutlinedTextField(value = memeTopText, onValueChange = { memeTopText = it.take(60) }, label = { Text("Top caption") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                            OutlinedTextField(value = memeBotText, onValueChange = { memeBotText = it.take(60) }, label = { Text("Bottom caption") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                            Spacer(Modifier.height(6.dp))
+                                            GlassPill(
+                                                text = "Apply Meme Bars",
+                                                accented = true,
+                                                enabled = !isBusy && (memeTopText.isNotBlank() || memeBotText.isNotBlank()),
+                                                onClick = {
+                                                    scope.launch {
+                                                        isBusy = true
+                                                        try {
+                                                            val resBmp = CreativeStudioProcessors.applyMemeCaption(memeSrc, memeTopText, memeBotText, classicBar = true)
+                                                            workingBitmap = resBmp
+                                                            previewBitmap = resBmp
+                                                            toast = "Meme caption applied!"
+                                                        } catch (e: Throwable) {
+                                                            if (e is kotlinx.coroutines.CancellationException) throw e
+                                                            toast = "Error: ${e.message ?: "Failed"}"
+                                                        } finally {
+                                                            isBusy = false
+                                                        }
+                                                    }
+                                                },
+                                            )
+                                        }
+                                    }
                                 }
 
                                 "print_sheet" -> {
@@ -3964,6 +4066,40 @@ fun GlassEditAppRoot(
                                                 height = 250.dp,
                                                 contentDescription = tool.name,
                                             )
+                                            if (tool.id == "compress") {
+                                                var targetKb by remember { mutableIntStateOf(200) }
+                                                Spacer(Modifier.height(8.dp))
+                                                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                                                    Text("Target KB Limit (Exact File Size)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.primaryInk)
+                                                    Spacer(Modifier.height(6.dp))
+                                                    ScrollablePillRow {
+                                                        listOf(100, 200, 500, 1024, 2048).forEach { kb ->
+                                                            GlassChip(if (kb >= 1024) "${kb / 1024} MB" else "$kb KB", targetKb == kb, { targetKb = kb })
+                                                        }
+                                                    }
+                                                    Spacer(Modifier.height(6.dp))
+                                                    GlassPill(
+                                                        text = "Export Under ${if (targetKb >= 1024) "${targetKb / 1024} MB" else "$targetKb KB"}",
+                                                        accented = true,
+                                                        enabled = !isBusy,
+                                                        onClick = {
+                                                            scope.launch {
+                                                                isBusy = true
+                                                                try {
+                                                                    val res = TargetSizeCompressor.compressToTargetBytes(bmp, targetKb * 1024L, useWebp = false)
+                                                                    val saved = outputProvider.writeBytes("Croply_${targetKb}KB_${System.currentTimeMillis()}.jpg", "image/jpeg", res.bytes)
+                                                                    toast = saveToastMessage(saved, outputProvider.displayPath) + " (${res.bytes.size / 1024} KB)"
+                                                                } catch (e: Throwable) {
+                                                                    if (e is kotlinx.coroutines.CancellationException) throw e
+                                                                    toast = "Compress failed: ${e.message ?: "Error"}"
+                                                                } finally {
+                                                                    isBusy = false
+                                                                }
+                                                            }
+                                                        },
+                                                    )
+                                                }
+                                            }
                                         }
                                     } else if (tool.id == "watermark") {
                                         (previewBitmap ?: workingBitmap)?.let { bmp ->

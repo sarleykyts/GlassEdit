@@ -242,6 +242,7 @@ object TextPrivacyProcessor {
             if (stroke.normalizedPoints.isEmpty()) continue
             val r = (stroke.normalizedRadius * minDim).coerceAtLeast(6f)
             paint.strokeWidth = r * 2f
+            if (stroke.normalizedPoints.isEmpty()) continue
             if (stroke.normalizedPoints.size == 1) {
                 val (nx, ny) = stroke.normalizedPoints.first()
                 paint.style = Paint.Style.FILL
@@ -354,6 +355,7 @@ object TextPrivacyProcessor {
             if (stroke.normalizedPoints.isEmpty()) continue
             val pxR = (stroke.normalizedRadius * minDim).coerceAtLeast(4f)
             paint.strokeWidth = pxR * 2f
+            if (stroke.normalizedPoints.isEmpty()) continue
             if (stroke.normalizedPoints.size == 1) {
                 val (nx, ny) = stroke.normalizedPoints.first()
                 paint.style = Paint.Style.FILL

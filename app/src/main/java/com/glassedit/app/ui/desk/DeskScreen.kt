@@ -70,6 +70,11 @@ import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import com.glassedit.app.processing.utility.RecipeStore
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -129,7 +134,56 @@ fun DeskScreen(
                     fontWeight = FontWeight.Bold,
                     color = palette.primaryInk,
                 )
-                GlassCircle(onClick = onOpenSettings) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val ctx = LocalContext.current
+                    var recipesExpanded by remember { mutableStateOf(false) }
+                    val recipes = remember(recipesExpanded) { RecipeStore.loadAll(ctx) }
+                    Box {
+                        GlassCircle(onClick = { recipesExpanded = true }) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = "Saved Recipes",
+                                modifier = Modifier.size(21.dp),
+                                tint = palette.primaryInk,
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = recipesExpanded,
+                            onDismissRequest = { recipesExpanded = false },
+                        ) {
+                            Text(
+                                text = "Saved Recipes",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.secondaryInk,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                            )
+                            recipes.forEach { r ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Column {
+                                            Text(r.name, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                            val sub = buildString {
+                                                append(r.photocopyMode)
+                                                if (r.targetSizeKb > 0) append(" · ≤${r.targetSizeKb} KB")
+                                                if (r.autoTrimBorders) append(" · Trim")
+                                            }
+                                            Text(sub, fontSize = 11.sp, color = palette.secondaryInk)
+                                        }
+                                    },
+                                    onClick = {
+                                        recipesExpanded = false
+                                        val target = ToolCatalog.all.firstOrNull { it.id == if (r.targetSizeKb > 0) "compress" else "photocopier" }
+                                        if (target != null) onOpenTool(target)
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    GlassCircle(onClick = onOpenSettings) {
                     // Clean rounded 8-tooth geometric gear icon (Flaticon setting_8591547 style)
                     androidx.compose.foundation.Canvas(modifier = Modifier.size(22.dp)) {
                         val cx = size.width * 0.5f
@@ -158,6 +212,7 @@ fun DeskScreen(
                         drawCircle(color = color, radius = ringR)
                         drawCircle(color = palette.background, radius = holeR)
                     }
+                }
                 }
             }
 
@@ -273,6 +328,6 @@ private fun toolIconFor(id: String): ImageVector = when (id) {
     "text_editor" -> Icons.Rounded.DriveFileRenameOutline
     "bg_removal" -> Icons.Rounded.Wallpaper
     "watermark" -> Icons.Rounded.TextFields
-    "convert" -> Icons.Rounded.Transform
+    "convert" -> Icons.Rounded.SwapHoriz
     else -> Icons.Rounded.Image
 }

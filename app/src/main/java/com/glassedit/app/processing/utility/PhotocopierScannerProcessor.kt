@@ -73,7 +73,12 @@ object PhotocopierScannerProcessor {
             if (safe !== source && !safe.isRecycled) safe.recycle()
         }
 
-        val pixels = IntArray(outW * outH)
+        val pixels = try {
+            IntArray(outW * outH)
+        } catch (t: Throwable) {
+            if (!warped.isRecycled) warped.recycle()
+            throw t
+        }
         warped.getPixels(pixels, 0, outW, 0, 0, outW, outH)
 
         // Compute rough global mean luminance for adaptive contrast
