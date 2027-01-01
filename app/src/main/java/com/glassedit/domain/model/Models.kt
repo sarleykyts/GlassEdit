@@ -189,6 +189,28 @@ object ToolCatalog {
         ToolDescriptor("convert", "Format Convert", ToolCategory.OPTIMIZE, "Convert JPEG, PNG, WebP & PDF (EXIF stripped)", isBatchCapable = true),
     )
 
+
+    val pdfTools: List<ToolDescriptor> = listOf(
+        ToolDescriptor("pdf_merge", "Merge PDF", ToolCategory.UTILITY, "Combine multiple PDFs into one file"),
+        ToolDescriptor("pdf_split", "Split PDF", ToolCategory.UTILITY, "Split by page range or export ZIP of 1-page PDFs"),
+        ToolDescriptor("pdf_organize", "Organize Pages", ToolCategory.UTILITY, "Reorder, duplicate, rotate & delete PDF pages"),
+        ToolDescriptor("pdf_rotate", "Rotate PDF", ToolCategory.TRANSFORM, "Rotate individual pages or entire PDF"),
+        ToolDescriptor("pdf_remove_pages", "Remove Pages", ToolCategory.UTILITY, "Delete unwanted pages, even or odd sets"),
+        ToolDescriptor("pdf_extract_pages", "Extract Pages", ToolCategory.UTILITY, "Save selected pages or ranges as a new PDF"),
+        ToolDescriptor("pdf_compress", "Compress PDF", ToolCategory.OPTIMIZE, "Shrink PDF size offline with 4 presets"),
+        ToolDescriptor("pdf_grayscale", "Grayscale PDF", ToolCategory.OPTIMIZE, "Convert color PDFs to crisp black & white"),
+        ToolDescriptor("pdf_to_images", "PDF to Images", ToolCategory.UTILITY, "Export PDF pages as JPEG or PNG ZIP"),
+        ToolDescriptor("img_to_pdf", "Images to PDF", ToolCategory.UTILITY, "Pack photos into A4, Letter, Legal or Original PDF"),
+        ToolDescriptor("pdf_sign", "Sign PDF", ToolCategory.EDIT, "Draw & place signature on any or all pages"),
+        ToolDescriptor("pdf_watermark", "Watermark PDF", ToolCategory.UTILITY, "Add diagonal, center or tiled text watermark"),
+        ToolDescriptor("pdf_page_numbers", "Page Numbers", ToolCategory.UTILITY, "Add Page X of Y, headers & footers"),
+        ToolDescriptor("pdf_crop", "Crop PDF", ToolCategory.TRANSFORM, "Trim page margins with live preview"),
+        ToolDescriptor("pdf_redact", "Redact PDF", ToolCategory.EDIT, "Draw permanent opaque black redaction boxes"),
+        ToolDescriptor("pdf_ocr", "OCR PDF", ToolCategory.AI, "Offline Latin text extraction, copy & .txt export", usesAiModel = true),
+        ToolDescriptor("pdf_viewer", "PDF Viewer", ToolCategory.UTILITY, "Pinch-zoom reader with night invert & grayscale"),
+        ToolDescriptor("pdf_repair", "Repair PDF", ToolCategory.UTILITY, "Rebuild & normalize damaged or bloated PDFs"),
+    )
+
     val passportPresets: List<PassportPreset> = listOf(
         PassportPreset("general", "General (35×45)", 35, 45, 413, 531, "7:9"),
         PassportPreset("us_visa", "US Visa (51×51)", 51, 51, 600, 600, "1:1"),

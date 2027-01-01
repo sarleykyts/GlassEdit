@@ -133,11 +133,7 @@ internal fun androidx.compose.foundation.layout.ColumnScope.PdfToolkitWorkspace(
                 overlays = overlaysByPageId[page.id].orEmpty(),
                 forPrint = false,
             )
-            val prev = activePageBitmap
             activePageBitmap = rendered
-            if (prev != null && prev !== rendered && !prev.isRecycled) {
-                prev.recycle()
-            }
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
@@ -150,9 +146,7 @@ internal fun androidx.compose.foundation.layout.ColumnScope.PdfToolkitWorkspace(
     // Recycle temporary preview bitmap when leaving screen
     DisposableEffect(Unit) {
         onDispose {
-            val prev = activePageBitmap
             activePageBitmap = null
-            if (prev != null && !prev.isRecycled) prev.recycle()
         }
     }
 
@@ -367,7 +361,6 @@ internal fun androidx.compose.foundation.layout.ColumnScope.PdfToolkitWorkspace(
                         enabled = pages.isNotEmpty(),
                         onClick = {
                             val files = pages.map { it.tempFile }.toSet()
-                            pages.forEach { if (!it.thumb.isRecycled) it.thumb.recycle() }
                             pages.clear()
                             overlaysByPageId.clear()
                             PdfToolkitProcessor.cleanupTempFiles(files)
@@ -480,7 +473,6 @@ internal fun androidx.compose.foundation.layout.ColumnScope.PdfToolkitWorkspace(
                                 overlaysByPageId.remove(removed.id)
                                 val stillUsed = pages.any { it.tempFile == removed.tempFile }
                                 if (!stillUsed) PdfToolkitProcessor.cleanupTempFiles(listOf(removed.tempFile))
-                                if (!removed.thumb.isRecycled) removed.thumb.recycle()
                                 if (activeIndex >= pages.size) activeIndex = (pages.size - 1).coerceAtLeast(0)
                             },
                         )

@@ -165,6 +165,15 @@ object ImageIO {
             tempFile.delete()
         }
     }
+
+    /**
+     * Re-decode JPEG bytes under decodeSemaphore (used by PdfSuiteProcessor compression).
+     */
+    suspend fun decodeJpegBytes(bytes: ByteArray): Bitmap? = withContext(Dispatchers.IO) {
+        decodeSemaphore.withPermit {
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        }
+    }
 }
 
 enum class OutputFormat(val extension: String, val mimeType: String) {

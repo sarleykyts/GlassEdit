@@ -70,12 +70,13 @@ object CutAndMerge {
             }
         }
 
+        if (w < 3 || h < 3) return source
         val c1 = cutPos1.coerceIn(0.05f, 0.95f)
         val c2 = cutPos2.coerceIn(c1 + 0.02f, 0.98f)
         when (direction) {
             CutDirection.HORIZONTAL -> {
-                val y1 = (h * c1).roundToInt().coerceIn(1, h - 1)
-                val y2 = (h * c2).roundToInt().coerceIn(y1 + 1, h)
+                val y1 = (h * c1).roundToInt().coerceIn(1, h - 2)
+                val y2 = (h * c2).roundToInt().coerceIn(y1 + 1, h - 1)
                 when (mode) {
                     CutMode.REMOVE_TOP_OR_LEFT -> Bitmap.createBitmap(source, 0, y1, w, h - y1)
                     CutMode.REMOVE_BOTTOM_OR_RIGHT -> Bitmap.createBitmap(source, 0, 0, w, y1)
@@ -95,8 +96,8 @@ object CutAndMerge {
                 }
             }
             CutDirection.VERTICAL -> {
-                val x1 = (w * c1).roundToInt().coerceIn(1, w - 1)
-                val x2 = (w * c2).roundToInt().coerceIn(x1 + 1, w)
+                val x1 = (w * c1).roundToInt().coerceIn(1, w - 2)
+                val x2 = (w * c2).roundToInt().coerceIn(x1 + 1, w - 1)
                 when (mode) {
                     CutMode.REMOVE_TOP_OR_LEFT -> Bitmap.createBitmap(source, x1, 0, w - x1, h)
                     CutMode.REMOVE_BOTTOM_OR_RIGHT -> Bitmap.createBitmap(source, 0, 0, x1, h)

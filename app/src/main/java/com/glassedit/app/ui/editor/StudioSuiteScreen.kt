@@ -135,7 +135,6 @@ internal fun ColumnScope.StudioSuiteWorkspace(
     val multiBmps = remember(toolId) { mutableStateListOf<Bitmap>() }
     DisposableEffect(toolId) {
         onDispose {
-            multiBmps.forEach { b -> if (b !== sourceBitmap && !b.isRecycled) b.recycle() }
             multiBmps.clear()
         }
     }
@@ -157,7 +156,6 @@ internal fun ColumnScope.StudioSuiteWorkspace(
             onBusyChange(true)
             try {
                 multiUris.clear()
-                multiBmps.forEach { old -> if (old !== sourceBitmap && !old.isRecycled) old.recycle() }
                 multiBmps.clear()
                 val res = context.applicationContext.contentResolver
                 uris.forEach { u ->
@@ -244,10 +242,8 @@ internal fun ColumnScope.StudioSuiteWorkspace(
     LaunchedEffect(toolId, paperType, paperSpacingMm) {
         if (toolId == "blank_paper") {
             delay(60L)
-            val prev = resultBmp
             val next = PrintAndUtilityProcessors.renderBlankPaperPreview(paperType, paperSpacingMm)
             resultBmp = next
-            if (prev != null && prev !== sourceBitmap && prev !== next && !prev.isRecycled) prev.recycle()
         }
     }
 

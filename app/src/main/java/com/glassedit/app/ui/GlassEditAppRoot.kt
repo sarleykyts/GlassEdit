@@ -119,6 +119,8 @@ import com.glassedit.app.ui.editor.CompareImageView
 import com.glassedit.app.ui.editor.CropZoomCanvas
 import com.glassedit.app.ui.editor.CutMergePreviewCanvas
 import com.glassedit.app.ui.editor.A4IdPrintCanvas
+import com.glassedit.app.ui.editor.PDF_SUITE_TOOL_IDS
+import com.glassedit.app.ui.editor.PdfSuiteWorkspace
 import com.glassedit.app.ui.editor.PdfToolkitWorkspace
 import com.glassedit.app.ui.editor.PrintSheetPreviewCanvas
 import com.glassedit.app.ui.editor.STUDIO_TOOL_IDS
@@ -614,7 +616,6 @@ fun GlassEditAppRoot(
                     onDispose {
                         if (tool.id == "pdf_toolkit" && pdfPages.isNotEmpty()) {
                             val tempFiles = pdfPages.map { it.tempFile }.toSet()
-                            pdfPages.forEach { if (!it.thumb.isRecycled) it.thumb.recycle() }
                             pdfPages.clear()
                             pdfOverlays.clear()
                             PdfToolkitProcessor.cleanupTempFiles(tempFiles)
@@ -2246,6 +2247,14 @@ fun GlassEditAppRoot(
                             onPickSingleImage = {
                                 singlePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                             },
+                        )
+                    } else if (tool.id in PDF_SUITE_TOOL_IDS) {
+                        PdfSuiteWorkspace(
+                            toolId = tool.id,
+                            outputProvider = outputProvider,
+                            isBusy = isBusy,
+                            onBusyChange = { isBusy = it },
+                            onToast = { toast = it },
                         )
                     } else if (tool.id == "pdf_toolkit") {
                         PdfToolkitWorkspace(

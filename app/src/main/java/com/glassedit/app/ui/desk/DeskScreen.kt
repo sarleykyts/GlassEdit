@@ -75,10 +75,26 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.CallMerge
+import androidx.compose.material.icons.rounded.CallSplit
+import androidx.compose.material.icons.rounded.Reorder
+import androidx.compose.material.icons.rounded.RotateRight
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.FileCopy
+import androidx.compose.material.icons.rounded.FilterBAndW
+import androidx.compose.material.icons.rounded.Collections
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -218,31 +234,137 @@ fun DeskScreen(
 
             Spacer(Modifier.height(10.dp))
 
-            // Adaptive tool grid — NO persistent category scroller, NO Pinned Workspace
-            val recentSet = remember(recentToolIds) { recentToolIds.take(5).toSet() }
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 96.dp),
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                items(
-                    items = ToolCatalog.all,
-                    key = { it.id },
-                    contentType = { "tool_card" },
-                ) { tool ->
-                    val isRecent = tool.id in recentSet
-                    ToolGridCell(
-                        tool = tool,
-                        showRecentDot = isRecent,
-                        onClick = { onOpenTool(tool) },
+            // -1 = Two-card Hub, 0 = Image Toolkit grid, 1 = PDF Toolkit grid
+            var activeToolkitTab by rememberSaveable { mutableIntStateOf(-1) }
+
+            if (activeToolkitTab == -1) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    ToolkitHubCard(
+                        title = "Image Toolkit",
+                        countLabel = "${ToolCatalog.all.size} tools",
+                        sampleTools = "Compress, Adjust, Filters, Curves, Crop, Rotate, Collage, Layers, Draw, Meme, Photocopier, OCR, Background Removal, Watermark, Retouch & more…",
+                        icon = Icons.Rounded.PhotoLibrary,
+                        onClick = { activeToolkitTab = 0 },
+                        modifier = Modifier.weight(1f),
                     )
+                    ToolkitHubCard(
+                        title = "PDF Toolkit",
+                        countLabel = "${ToolCatalog.pdfTools.size} tools",
+                        sampleTools = "Merge, Split, Organize, Rotate, Remove Pages, Compress, Grayscale, Sign, Watermark, Page Numbers, Crop, Redact, OCR, Viewer, Repair & more…",
+                        icon = Icons.Rounded.PictureAsPdf,
+                        onClick = { activeToolkitTab = 1 },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            } else {
+                val activeTools = if (activeToolkitTab == 0) ToolCatalog.all else ToolCatalog.pdfTools
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    GlassCircle(onClick = { activeToolkitTab = -1 }) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back to toolkits",
+                            modifier = Modifier.size(20.dp),
+                            tint = palette.primaryInk,
+                        )
+                    }
+                    Text(
+                        text = if (activeToolkitTab == 0) "Image Toolkit" else "PDF Toolkit",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.primaryInk,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        text = "${activeTools.size} tools",
+                        fontSize = 12.sp,
+                        color = palette.secondaryInk,
+                    )
+                }
+
+                Spacer(Modifier.height(8.dp))
+
+                val recentSet = remember(recentToolIds) { recentToolIds.take(5).toSet() }
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 96.dp),
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    items(
+                        items = activeTools,
+                        key = { it.id },
+                        contentType = { "tool_card" },
+                    ) { tool ->
+                        val isRecent = tool.id in recentSet
+                        ToolGridCell(
+                            tool = tool,
+                            showRecentDot = isRecent,
+                            onClick = { onOpenTool(tool) },
+                        )
+                    }
                 }
             }
         }
 
 
+    }
+}
+
+@Composable
+private fun ToolkitHubCard(
+    title: String,
+    countLabel: String,
+    sampleTools: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalGlassPalette.current
+    GlassCard(
+        modifier = modifier.height(260.dp),
+        onClick = onClick,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = title,
+            modifier = Modifier.size(34.dp),
+            tint = palette.accentSky,
+        )
+        Spacer(Modifier.height(14.dp))
+        Text(
+            text = title,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+            color = palette.primaryInk,
+            maxLines = 2,
+        )
+        Spacer(Modifier.height(3.dp))
+        Text(
+            text = countLabel,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = palette.accentSky,
+        )
+        Spacer(Modifier.height(14.dp))
+        Text(
+            text = sampleTools,
+            fontSize = 11.sp,
+            lineHeight = 16.sp,
+            color = palette.secondaryInk,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -334,5 +456,23 @@ private fun toolIconFor(id: String): ImageVector = when (id) {
     "bg_removal" -> Icons.Rounded.Wallpaper
     "watermark" -> Icons.Rounded.TextFields
     "convert" -> Icons.Rounded.SwapHoriz
+    "pdf_merge" -> Icons.Rounded.CallMerge
+    "pdf_split" -> Icons.Rounded.CallSplit
+    "pdf_organize" -> Icons.Rounded.Reorder
+    "pdf_rotate" -> Icons.Rounded.RotateRight
+    "pdf_remove_pages" -> Icons.Rounded.DeleteSweep
+    "pdf_extract_pages" -> Icons.Rounded.FileCopy
+    "pdf_compress" -> Icons.Rounded.Compress
+    "pdf_grayscale" -> Icons.Rounded.FilterBAndW
+    "pdf_to_images" -> Icons.Rounded.Collections
+    "img_to_pdf" -> Icons.Rounded.PictureAsPdf
+    "pdf_sign" -> Icons.Rounded.Draw
+    "pdf_watermark" -> Icons.Rounded.TextFields
+    "pdf_page_numbers" -> Icons.Rounded.FormatListNumbered
+    "pdf_crop" -> Icons.Rounded.Crop
+    "pdf_redact" -> Icons.Rounded.VisibilityOff
+    "pdf_ocr" -> Icons.Rounded.DocumentScanner
+    "pdf_viewer" -> Icons.Rounded.Visibility
+    "pdf_repair" -> Icons.Rounded.Build
     else -> Icons.Rounded.Image
 }
