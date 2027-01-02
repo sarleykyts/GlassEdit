@@ -47,6 +47,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,6 +62,9 @@ import kotlinx.coroutines.delay
 /**
  * Base glass container. Blur is NEVER applied over text or icons.
  */
+private val GlassCardShape = RoundedCornerShape(18.dp)
+private val GlassPillShape = RoundedCornerShape(percent = 50)
+
 @Composable
 fun GlassSurface(
     modifier: Modifier = Modifier,
@@ -79,9 +83,8 @@ fun GlassSurface(
 
     Box(
         modifier = modifier
-            .clip(shape)
             .background(tint, shape)
-            .border(BorderStroke(borderWidth, borderColor), shape),
+            .border(borderWidth, borderColor, shape),
     ) {
         CompositionLocalProvider(LocalContentColor provides contentInk) {
             content()
@@ -107,7 +110,7 @@ fun GlassCircle(
         modifier = modifier
             .sizeIn(minWidth = 42.dp, minHeight = 42.dp)
             .size(size)
-            .scale(scale)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .clickable(enabled = enabled, interactionSource = interaction, indication = null, onClick = onClick),
         shape = CircleShape,
         tint = if (enabled) palette.surfaceTint else palette.cardTint.copy(alpha = 0.35f),
@@ -151,7 +154,7 @@ fun GlassPill(
         modifier = modifier
             .heightIn(min = 40.dp)
             .widthIn(min = 56.dp)
-            .scale(scale)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .clickable(enabled = enabled, interactionSource = interaction, indication = null, onClick = onClick),
         shape = RoundedCornerShape(percent = 50),
         tint = tint,
@@ -186,11 +189,15 @@ fun GlassChip(
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalGlassPalette.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) 0.95f else 1f, tween(70), label = "chip_scale")
     GlassSurface(
         modifier = modifier
             .heightIn(min = 34.dp)
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(percent = 50),
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+        shape = GlassPillShape,
         tint = if (selected) palette.accentSky.copy(alpha = 0.24f) else palette.cardTint,
         borderColor = if (selected) palette.accentSky else palette.edgeHighlight,
         borderWidth = if (selected) 1.5.dp else 1.dp,
@@ -254,14 +261,19 @@ fun GlassCard(
 ) {
     val palette = LocalGlassPalette.current
     val clickMod = if (onClick != null) {
-        Modifier.clickable(onClick = onClick)
+        val interaction = remember { MutableInteractionSource() }
+        val pressed by interaction.collectIsPressedAsState()
+        val scale by animateFloatAsState(if (pressed) 0.97f else 1f, tween(70), label = "card_scale")
+        Modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
     } else {
         Modifier
     }
 
     GlassSurface(
         modifier = modifier.then(clickMod),
-        shape = RoundedCornerShape(18.dp),
+        shape = GlassCardShape,
         tint = palette.cardTint,
         borderColor = palette.edgeHighlight,
         borderWidth = 1.dp,

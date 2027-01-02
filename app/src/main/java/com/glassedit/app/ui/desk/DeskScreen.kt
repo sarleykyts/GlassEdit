@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -317,8 +318,10 @@ fun DeskScreen(
                 Spacer(Modifier.height(8.dp))
 
                 val recentSet = remember(recentToolIds) { recentToolIds.take(5).toSet() }
+                val gridState = rememberLazyGridState()
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(minSize = 96.dp),
+                    state = gridState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -330,10 +333,11 @@ fun DeskScreen(
                         contentType = { "tool_card" },
                     ) { tool ->
                         val isRecent = tool.id in recentSet
+                        val openAction = remember(tool.id, onOpenTool) { { onOpenTool(tool) } }
                         ToolGridCell(
                             tool = tool,
                             showRecentDot = isRecent,
-                            onClick = { onOpenTool(tool) },
+                            onClick = openAction,
                         )
                     }
                 }
@@ -397,13 +401,14 @@ private fun ToolGridCell(
     onClick: () -> Unit,
 ) {
     val palette = LocalGlassPalette.current
+    val icon = remember(tool.id) { toolIconFor(tool.id) }
     GlassCard(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().height(104.dp),
         onClick = onClick,
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
             Icon(
-                imageVector = toolIconFor(tool.id),
+                imageVector = icon,
                 contentDescription = tool.name,
                 modifier = Modifier.size(28.dp).align(Alignment.Center),
                 tint = palette.primaryInk,
