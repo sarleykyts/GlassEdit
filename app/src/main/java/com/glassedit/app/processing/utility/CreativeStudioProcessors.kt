@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.PorterDuff
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
@@ -394,11 +395,19 @@ object CreativeStudioProcessors {
             val botBarH = if (barMode && bottomText.isNotBlank()) (baseSize * 1.9f).toInt() else 0
             val out = Bitmap.createBitmap(w, h + topBarH + botBarH, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(out)
-            canvas.drawColor(barBgArgb)
+            if (barMode) {
+                canvas.drawColor(barBgArgb)
+            } else {
+                // Classic Overlay keeps a fully transparent background so overlaid text floats cleanly
+                canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+            }
             canvas.drawBitmap(safe, 0f, topBarH.toFloat(), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
 
+            val isDarkOverlayText = !barMode && (
+                (Color.red(textArgb) * 0.299 + Color.green(textArgb) * 0.587 + Color.blue(textArgb) * 0.114) < 128.0
+            )
             val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = if (barMode) textArgb else Color.WHITE
+                color = textArgb
                 textSize = baseSize
                 typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
                 textAlign = Paint.Align.CENTER
@@ -406,7 +415,7 @@ object CreativeStudioProcessors {
             val stroke = Paint(fill).apply {
                 style = Paint.Style.STROKE
                 strokeWidth = (baseSize * 0.14f).coerceAtLeast(3f)
-                color = Color.BLACK
+                color = if (isDarkOverlayText) Color.WHITE else Color.BLACK
             }
 
             fun drawFitted(text: String, cy: Float) {

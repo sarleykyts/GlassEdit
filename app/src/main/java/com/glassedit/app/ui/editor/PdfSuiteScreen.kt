@@ -56,6 +56,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -83,6 +84,8 @@ import androidx.compose.ui.unit.sp
 import com.glassedit.app.processing.ai.OcrEngine
 import com.glassedit.app.processing.utility.PdfCompressLevel
 import com.glassedit.app.processing.utility.PdfCropMargins
+import com.glassedit.app.processing.utility.PdfPageScaleMode
+import com.glassedit.app.processing.utility.PdfPageSizeSpec
 import com.glassedit.app.processing.utility.PdfNumberPosition
 import com.glassedit.app.processing.utility.PdfPageNumberConfig
 import com.glassedit.app.processing.utility.PdfPageRef
@@ -142,7 +145,7 @@ private data class PdfUndoSnapshot(
     val pages: List<PdfPageRef>,
     val activeIndex: Int,
     val redactions: List<RectF>,
-    val highlights: List<RectF>,
+    val highlights: Map<Int, List<RectF>>,
     val sigCount: Int,
 )
 
@@ -235,7 +238,10 @@ internal fun ColumnScope.PdfSuiteWorkspace(
 
     // Redaction & Reader highlight states
     val redactionBoxes = remember(toolId) { mutableStateListOf<RectF>() }
-    val highlightBoxes = remember(toolId) { mutableStateListOf<RectF>() }
+    val highlightBoxesByPage = remember(toolId) { mutableStateMapOf<Int, List<RectF>>() }
+    var showFiveWayZoom by remember(toolId) { mutableStateOf(false) }
+    var cropPageSize by remember(toolId) { mutableStateOf(PdfPageSizeSpec.ORIGINAL) }
+    var cropScaleMode by remember(toolId) { mutableStateOf(PdfPageScaleMode.FIT) }
     var drawStart by remember(toolId) { mutableStateOf<Offset?>(null) }
     var drawEnd by remember(toolId) { mutableStateOf<Offset?>(null) }
     var readerHighlightMode by remember(toolId) { mutableStateOf(false) }
@@ -264,7 +270,7 @@ internal fun ColumnScope.PdfSuiteWorkspace(
                 pages = pages.toList(),
                 activeIndex = activeIndex,
                 redactions = redactionBoxes.toList(),
-                highlights = highlightBoxes.toList(),
+                highlights = highlightBoxesByPage.mapValues { it.value.toList() },
                 sigCount = sigStrokes.size,
             )
         )
@@ -281,8 +287,8 @@ internal fun ColumnScope.PdfSuiteWorkspace(
         activeIndex = snap.activeIndex.coerceIn(0, (snap.pages.size - 1).coerceAtLeast(0))
         redactionBoxes.clear()
         redactionBoxes.addAll(snap.redactions)
-        highlightBoxes.clear()
-        highlightBoxes.addAll(snap.highlights)
+        highlightBoxesByPage.clear()
+        snap.highlights.forEach { (k, v) -> highlightBoxesByPage[k] = v.toList() }
         while (sigStrokes.size > snap.sigCount && sigStrokes.isNotEmpty()) {
             sigStrokes.removeAt(sigStrokes.lastIndex)
         }
@@ -354,26 +360,19 @@ internal fun ColumnScope.PdfSuiteWorkspace(
         currentRef?.rotationDeg,
         grayscaleEnabled,
         invertColors,
-        cropLeft,
-        cropTop,
-        cropRight,
-        cropBottom,
     ) {
         val ref = currentRef ?: run {
             previewBmp = null
             return@LaunchedEffect
         }
-        delay(50)
+        delay(24)
         try {
-            val cropCfg = if (toolId == "pdf_crop") {
-                PdfCropMargins(cropLeft, cropTop, cropRight, cropBottom)
-            } else null
             previewBmp = PdfSuiteProcessor.renderPage(
                 ref = ref,
                 maxEdge = 1100,
                 grayscale = grayscaleEnabled,
                 invertColors = invertColors,
-                crop = cropCfg,
+                crop = null,
                 forPrint = false,
             )
         } catch (ce: CancellationException) {
@@ -577,16 +576,27 @@ internal fun ColumnScope.PdfSuiteWorkspace(
                                 val drawH = pv.height * sc
                                 val ox = (size.width - drawW) * 0.5f
                                 val oy = (size.height - drawH) * 0.5f
-                                val l = ((minOf(s.x, e.x) - ox) / drawW).coerceIn(0f, 1f)
-                                val t = ((minOf(s.y, e.y) - oy) / drawH).coerceIn(0f, 1f)
-                                val r = ((maxOf(s.x, e.x) - ox) / drawW).coerceIn(0f, 1f)
-                                val b = ((maxOf(s.y, e.y) - oy) / drawH).coerceIn(0f, 1f)
+                                val cx = size.width * 0.5f
+                                val cy = size.height * 0.5f
+                                fun toContent(pt: Offset): Offset {
+                                    val ux = (pt.x - cx - panOffset.x) / zoomScale.coerceAtLeast(1f) + cx
+                                    val uy = (pt.y - cy - panOffset.y) / zoomScale.coerceAtLeast(1f) + cy
+                                    return Offset(ux, uy)
+                                }
+                                val cs = toContent(s)
+                                val ce = toContent(e)
+                                val l = ((minOf(cs.x, ce.x) - ox) / drawW).coerceIn(0f, 1f)
+                                val t = ((minOf(cs.y, ce.y) - oy) / drawH).coerceIn(0f, 1f)
+                                val r = ((maxOf(cs.x, ce.x) - ox) / drawW).coerceIn(0f, 1f)
+                                val b = ((maxOf(cs.y, ce.y) - oy) / drawH).coerceIn(0f, 1f)
                                 if (r - l > 0.02f && b - t > 0.015f) {
                                     pushUndo()
                                     if (toolId == "pdf_redact") {
                                         redactionBoxes.add(RectF(l, t, r, b))
                                     } else {
-                                        highlightBoxes.add(RectF(l, t, r, b))
+                                        val pageList = highlightBoxesByPage[safeActiveIndex]?.toMutableList() ?: mutableListOf()
+                                        pageList.add(RectF(l, t, r, b))
+                                        highlightBoxesByPage[safeActiveIndex] = pageList
                                     }
                                 }
                             }
@@ -623,22 +633,26 @@ internal fun ColumnScope.PdfSuiteWorkspace(
     ) {
         if (pv != null && !pv.isRecycled) {
             val imgBmp = remember(pv) { pv.asImageBitmap() }
-            Image(
-                bitmap = imgBmp,
-                contentDescription = "PDF page preview",
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(6.dp)
                     .graphicsLayer {
                         scaleX = zoomScale
                         scaleY = zoomScale
                         translationX = panOffset.x
                         translationY = panOffset.y
                     },
+            ) {
+            Image(
+                bitmap = imgBmp,
+                contentDescription = "PDF page preview",
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(6.dp),
                 contentScale = ContentScale.Fit,
             )
 
-            // Live overlays matched pixel-for-pixel to ContentScale.Fit rectangle
+            // Live overlays matched pixel-for-pixel to ContentScale.Fit rectangle AND zoom layer
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val pad = 6.dp.toPx()
                 val availW = (size.width - pad * 2f).coerceAtLeast(1f)
@@ -659,15 +673,34 @@ internal fun ColumnScope.PdfSuiteWorkspace(
                         )
                     }
                 }
-                // Reader highlights
+                // Reader highlights — strictly scoped to exact page index
                 if (toolId == "pdf_viewer") {
-                    highlightBoxes.forEach { nr ->
+                    val pageHighlights = highlightBoxesByPage[safeActiveIndex].orEmpty()
+                    pageHighlights.forEach { nr ->
                         drawRect(
                             color = Color(0x66FFEB3B),
                             topLeft = Offset(ox + nr.left * drawW, oy + nr.top * drawH),
                             size = Size((nr.right - nr.left) * drawW, (nr.bottom - nr.top) * drawH),
                         )
                     }
+                }
+                // Live 120fps Crop PDF margin preview overlay
+                if (toolId == "pdf_crop" && (cropLeft > 0.005f || cropTop > 0.005f || cropRight > 0.005f || cropBottom > 0.005f)) {
+                    val cl = ox + cropLeft * drawW
+                    val ct = oy + cropTop * drawH
+                    val cr = ox + (1f - cropRight) * drawW
+                    val cb = oy + (1f - cropBottom) * drawH
+                    val shade = Color.Black.copy(alpha = 0.48f)
+                    if (ct > oy) drawRect(shade, Offset(ox, oy), Size(drawW, ct - oy))
+                    if (cb < oy + drawH) drawRect(shade, Offset(ox, cb), Size(drawW, oy + drawH - cb))
+                    if (cl > ox) drawRect(shade, Offset(ox, ct), Size(cl - ox, (cb - ct).coerceAtLeast(0f)))
+                    if (cr < ox + drawW) drawRect(shade, Offset(cr, ct), Size(ox + drawW - cr, (cb - ct).coerceAtLeast(0f)))
+                    drawRect(
+                        color = Color(0xFF38BDF8),
+                        topLeft = Offset(cl, ct),
+                        size = Size((cr - cl).coerceAtLeast(1f), (cb - ct).coerceAtLeast(1f)),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3f),
+                    )
                 }
                 // Active drag rect
                 val s = drawStart
@@ -704,6 +737,8 @@ internal fun ColumnScope.PdfSuiteWorkspace(
                         }
                     }
                 }
+            }
+
             }
 
             // Live signature image overlay positioned accurately via X/Y/Size sliders
@@ -865,6 +900,52 @@ internal fun ColumnScope.PdfSuiteWorkspace(
     }
 
     Spacer(Modifier.height(8.dp))
+
+    if (pv != null && !pv.isRecycled) {
+        Spacer(Modifier.height(4.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            GlassChip(
+                label = if (showFiveWayZoom) "Hide 5-Way Zoom" else "5-Way Zoom",
+                selected = showFiveWayZoom || zoomScale > 1.05f,
+                onClick = { showFiveWayZoom = !showFiveWayZoom },
+            )
+            if (zoomScale > 1.05f) {
+                Text(
+                    text = "${"%.1f".format(zoomScale)}×",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.accentSky,
+                )
+                GlassChip(label = "Reset 1×", selected = false, onClick = { zoomScale = 1f; panOffset = Offset.Zero })
+            }
+        }
+        if (showFiveWayZoom) {
+            val maxPanPx = (450f * (zoomScale - 1f)).coerceAtLeast(1f)
+            FiveWayZoomPanel(
+                zoom = zoomScale,
+                panX = if (zoomScale <= 1.02f) 0f else (panOffset.x / maxPanPx).coerceIn(-1f, 1f),
+                panY = if (zoomScale <= 1.02f) 0f else (panOffset.y / maxPanPx).coerceIn(-1f, 1f),
+                minZoom = 1f,
+                maxZoom = 4f,
+                maxPan = 1f,
+                label = "Zoom",
+                onZoomChange = { z ->
+                    zoomScale = z
+                    if (z <= 1.02f) panOffset = Offset.Zero
+                },
+                onPanChange = { nx, ny ->
+                    val mp = (450f * (zoomScale - 1f)).coerceAtLeast(1f)
+                    panOffset = Offset(nx * mp, ny * mp)
+                },
+                onReset = { zoomScale = 1f; panOffset = Offset.Zero },
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+            )
+        }
+    }
 
     // ─── SCROLLABLE CONTROLS FOR EDITING PDF TOOLS ───
     Column(
@@ -1404,8 +1485,22 @@ internal fun ColumnScope.PdfSuiteWorkspace(
                 Text("Right: ${(cropRight * 100).toInt()}%  ·  Bottom: ${(cropBottom * 100).toInt()}%", fontSize = 11.sp, color = palette.secondaryInk)
                 Slider(value = cropRight, onValueChange = { cropRight = it }, valueRange = 0f..0.47f)
                 Slider(value = cropBottom, onValueChange = { cropBottom = it }, valueRange = 0f..0.47f)
+                Spacer(Modifier.height(4.dp))
+                Text("Change Page Size", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = palette.primaryInk)
                 ScrollablePillRow {
-                    GlassChip(label = "Reset Crop", selected = false, onClick = { cropLeft = 0f; cropTop = 0f; cropRight = 0f; cropBottom = 0f })
+                    PdfPageSizeSpec.entries.forEach { sz ->
+                        GlassChip(label = sz.label, selected = cropPageSize == sz, onClick = { cropPageSize = sz })
+                    }
+                }
+                if (cropPageSize != PdfPageSizeSpec.ORIGINAL) {
+                    ScrollablePillRow {
+                        PdfPageScaleMode.entries.forEach { sm ->
+                            GlassChip(label = sm.label, selected = cropScaleMode == sm, onClick = { cropScaleMode = sm })
+                        }
+                    }
+                }
+                ScrollablePillRow {
+                    GlassChip(label = "Reset Crop", selected = false, onClick = { cropLeft = 0f; cropTop = 0f; cropRight = 0f; cropBottom = 0f; cropPageSize = PdfPageSizeSpec.ORIGINAL })
                     GlassChip(label = "Export Cropped PDF", selected = pages.isNotEmpty(), onClick = {
                         if (isBusy) return@GlassChip
                         val target = resolvedScopePages()
@@ -1413,7 +1508,12 @@ internal fun ColumnScope.PdfSuiteWorkspace(
                         scope.launch {
                             onBusyChange(true)
                             try {
-                                val bytes = PdfSuiteProcessor.buildPdf(target, crop = PdfCropMargins(cropLeft, cropTop, cropRight, cropBottom))
+                                val bytes = PdfSuiteProcessor.buildPdf(
+                                    pages = target,
+                                    crop = PdfCropMargins(cropLeft, cropTop, cropRight, cropBottom),
+                                    targetPageSize = cropPageSize,
+                                    targetScaleMode = cropScaleMode,
+                                )
                                 saveResult(resolvedName("Croply_Cropped", "pdf"), "application/pdf", bytes)
                             } catch (ce: CancellationException) { throw ce }
                             catch (t: Throwable) { onToast("Crop failed: ${t.message ?: "unknown"}") }

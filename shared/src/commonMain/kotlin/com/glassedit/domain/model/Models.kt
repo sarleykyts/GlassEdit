@@ -191,6 +191,7 @@ object ToolCatalog {
 
 
     val pdfTools: List<ToolDescriptor> = listOf(
+        ToolDescriptor("pdf_convert", "Convert Toolkit", ToolCategory.UTILITY, "PDF↔Word · PDF↔PPT · PDF→MD · Text→PDF"),
         ToolDescriptor("pdf_viewer", "PDF Reader", ToolCategory.UTILITY, "Full-screen reader with find, highlight, pin & zoom"),
         ToolDescriptor("pdf_merge", "Merge PDF", ToolCategory.UTILITY, "Combine multiple PDFs into one file"),
         ToolDescriptor("pdf_split", "Split PDF", ToolCategory.UTILITY, "Split by page range or export ZIP of 1-page PDFs"),
@@ -202,13 +203,50 @@ object ToolCatalog {
         ToolDescriptor("pdf_sign", "Sign PDF", ToolCategory.EDIT, "Draw & live-position signature on any or all pages"),
         ToolDescriptor("pdf_watermark", "Watermark PDF", ToolCategory.UTILITY, "Live-preview diagonal, center or tiled text watermark"),
         ToolDescriptor("pdf_page_numbers", "Page Numbers", ToolCategory.UTILITY, "Live-preview Page X of Y, headers & footers"),
-        ToolDescriptor("pdf_crop", "Crop PDF", ToolCategory.TRANSFORM, "Trim page margins up to 47% with live preview"),
+        ToolDescriptor("pdf_crop", "Crop PDF", ToolCategory.TRANSFORM, "Trim margins up to 47% & change page size (Fit / Shrink)"),
         ToolDescriptor("pdf_redact", "Redact PDF", ToolCategory.EDIT, "Permanent opaque black redaction boxes"),
         ToolDescriptor("pdf_ocr", "OCR PDF", ToolCategory.AI, "Offline Latin text extraction, find, copy & .txt export", usesAiModel = true),
         ToolDescriptor("pdf_repair", "Repair PDF", ToolCategory.UTILITY, "Rebuild & normalize damaged or bloated PDFs"),
-        ToolDescriptor("pdf_convert", "Convert Toolkit", ToolCategory.UTILITY, "PDF↔Word (DOC/DOCX), PDF↔PPT (PPT/PPTX) & PDF→Markdown"),
         ToolDescriptor("pdf_protect", "Protect PDF", ToolCategory.UTILITY, "Encrypt & password-protect PDFs offline (RC4-128)"),
         ToolDescriptor("pdf_forms", "PDF Forms", ToolCategory.EDIT, "Auto-detect fields, add text/checkbox/choice/list & fill PDFs"),
+        ToolDescriptor("pdf_zip", "ZIP Archive PDF", ToolCategory.UTILITY, "Bundle & AES-encrypt PDFs into a ZIP archive", isBatchCapable = true),
+    )
+
+    val crossTools: List<ToolDescriptor> = listOf(
+        ToolDescriptor("cross_zip", "ZIP Archive", ToolCategory.UTILITY, "Archive & AES-encrypt folders and non-media files", isBatchCapable = true),
+        ToolDescriptor("cross_encrypt", "AES Encrypt", ToolCategory.UTILITY, "Password-encrypt & decrypt archives/files with AES-256"),
+        ToolDescriptor("cross_storage", "Storage Browser", ToolCategory.UTILITY, "Browse private app folder with Share-In & Share-Out"),
+        ToolDescriptor("cross_word_count", "Word & Read Time", ToolCategory.UTILITY, "Word, character, sentence & reading-time counter"),
+        ToolDescriptor("cross_markdown", "Markdown Preview", ToolCategory.EDIT, "Live preview & local export to PDF or HTML"),
+        ToolDescriptor("cross_data_tools", "Data Formatter", ToolCategory.UTILITY, "JSON, XML, YAML & CSV: format, minify & validate"),
+    )
+
+    val audioTools: List<ToolDescriptor> = listOf(
+        ToolDescriptor("audio_trim_merge", "Trim, Cut & Merge", ToolCategory.EDIT, "Type start/end, cut middle & merge M4A/MP3/WAV/OGG + waveform", isBatchCapable = false),
+        ToolDescriptor("audio_normalize", "Normalize & Gain", ToolCategory.OPTIMIZE, "Peak normalize or gain slider with batch normalize", isBatchCapable = true),
+        ToolDescriptor("audio_convert", "Format Convert", ToolCategory.OPTIMIZE, "Convert M4A, MP3, WAV & OGG with batch convert", isBatchCapable = true),
+        ToolDescriptor("audio_channels", "Mono / Stereo", ToolCategory.TRANSFORM, "Mono↔Stereo, keep left or keep right", isBatchCapable = true),
+        ToolDescriptor("audio_highpass", "High-Pass Filter", ToolCategory.EDIT, "Drop rumble & handling noise cleanly", isBatchCapable = true),
+        ToolDescriptor("audio_speed", "Speed (0.25×–3×)", ToolCategory.TRANSFORM, "Adjust audio playback speed from 0.25× to 3×", isBatchCapable = true),
+        ToolDescriptor("audio_compress", "Compress & Fit MB", ToolCategory.OPTIMIZE, "Quality slider, batch & fit under target size", isBatchCapable = true),
+        ToolDescriptor("audio_tags", "Tags & Cover Art", ToolCategory.UTILITY, "Title, artist, album, add/strip cover art (batch)", isBatchCapable = true),
+        ToolDescriptor("audio_fade", "Fade In / Out", ToolCategory.EDIT, "Smooth fade in & fade out envelope", isBatchCapable = true),
+    )
+
+    val videoTools: List<ToolDescriptor> = listOf(
+        ToolDescriptor("video_trim_cut", "Trim & Cut", ToolCategory.EDIT, "Type start/end, cut middle & close the gap"),
+        ToolDescriptor("video_edit_join", "Edit & Join Clips", ToolCategory.EDIT, "Rotate, mute, resolution, audio track & crossfade join", isBatchCapable = true),
+        ToolDescriptor("video_extract_audio", "Extract Audio", ToolCategory.UTILITY, "Extract audio track straight into Audio Toolkit"),
+        ToolDescriptor("video_gif_webp", "GIF / WebP Clip", ToolCategory.OPTIMIZE, "Short clip to GIF or animated WebP with width/FPS cap"),
+        ToolDescriptor("video_scale_down", "Scale Down Only", ToolCategory.TRANSFORM, "1080p or 720p only — zero fake upscaling", isBatchCapable = true),
+        ToolDescriptor("video_speed", "Speed (0.25×–3×)", ToolCategory.TRANSFORM, "Adjust video speed from 0.25× to 3×", isBatchCapable = true),
+        ToolDescriptor("video_aspect", "Aspect Ratio", ToolCategory.TRANSFORM, "Presets: Original, 1:1, 4:5, 9:16 & 16:9", isBatchCapable = true),
+        ToolDescriptor("video_strip_meta", "Strip Metadata", ToolCategory.UTILITY, "Remove location & other metadata offline", isBatchCapable = true),
+        ToolDescriptor("video_save_frame", "Save Frame", ToolCategory.UTILITY, "Grab any single frame as PNG or JPEG"),
+        ToolDescriptor("video_titles", "Burned-In Titles", ToolCategory.EDIT, "Add timed titles with start and end times"),
+        ToolDescriptor("video_blur_box", "Blur / Cover Box", ToolCategory.EDIT, "Blur or cover face, plate or screen (clip or range)"),
+        ToolDescriptor("video_compress", "Compress & Fit MB", ToolCategory.OPTIMIZE, "Quality slider, batch & fit under target size", isBatchCapable = true),
+        ToolDescriptor("video_slideshow", "Slideshow Maker", ToolCategory.UTILITY, "Still images, per-slide duration & optional audio"),
     )
 
     val passportPresets: List<PassportPreset> = listOf(

@@ -56,6 +56,21 @@ data class PdfCropMargins(
     val bottomPct: Float = 0f,
 )
 
+enum class PdfPageSizeSpec(val label: String, val widthPt: Int, val heightPt: Int) {
+    ORIGINAL("Original", 0, 0),
+    A4("A4", 595, 842),
+    LETTER("Letter", 612, 792),
+    LEGAL("Legal", 612, 1008),
+    A5("A5", 420, 595),
+    A3("A3", 842, 1191),
+    B5("B5", 499, 709),
+}
+
+enum class PdfPageScaleMode(val label: String) {
+    FIT("Fit"),
+    SHRINK("Shrink Only"),
+}
+
 data class PdfWatermarkConfig(
     val text: String,
     val colorArgb: Int = Color.rgb(120, 120, 130),
@@ -292,6 +307,8 @@ object PdfSuiteProcessor {
         redactionRectsNorm: List<RectF> = emptyList(),
         redactionPageIndex: Int = -1, // -1 = all pages
         forPrint: Boolean = true,
+        targetPageSize: PdfPageSizeSpec = PdfPageSizeSpec.ORIGINAL,
+        targetScaleMode: PdfPageScaleMode = PdfPageScaleMode.FIT,
     ): ByteArray = withContext(Dispatchers.Default) {
         require(pages.isNotEmpty()) { "No pages selected to export" }
         val pdf = PdfDocument()
@@ -310,15 +327,33 @@ object PdfSuiteProcessor {
                     val rot = ((ref.rotationDeg % 360) + 360) % 360
                     val baseW = if (rot == 90 || rot == 270) ref.heightPt else ref.widthPt
                     val baseH = if (rot == 90 || rot == 270) ref.widthPt else ref.heightPt
-                    val pageW = if (crop != null) {
-                        (baseW * (1f - crop.leftPct.coerceIn(0f, 0.42f) - crop.rightPct.coerceIn(0f, 0.42f))).toInt().coerceAtLeast(100)
+                    val contentW = if (crop != null) {
+                        (baseW * (1f - crop.leftPct.coerceIn(0f, 0.47f) - crop.rightPct.coerceIn(0f, 0.47f))).toInt().coerceAtLeast(100)
                     } else baseW.coerceAtLeast(1)
-                    val pageH = if (crop != null) {
-                        (baseH * (1f - crop.topPct.coerceIn(0f, 0.42f) - crop.bottomPct.coerceIn(0f, 0.42f))).toInt().coerceAtLeast(100)
+                    val contentH = if (crop != null) {
+                        (baseH * (1f - crop.topPct.coerceIn(0f, 0.47f) - crop.bottomPct.coerceIn(0f, 0.47f))).toInt().coerceAtLeast(100)
                     } else baseH.coerceAtLeast(1)
+
+                    val useCustomSize = targetPageSize != PdfPageSizeSpec.ORIGINAL
+                    val isLandscape = contentW > contentH
+                    val pageW = if (useCustomSize) (if (isLandscape) targetPageSize.heightPt else targetPageSize.widthPt) else contentW
+                    val pageH = if (useCustomSize) (if (isLandscape) targetPageSize.widthPt else targetPageSize.heightPt) else contentH
+
+                    val destRect = if (useCustomSize) {
+                        val fitScale = minOf(pageW.toFloat() / contentW, pageH.toFloat() / contentH)
+                        val sc = if (targetScaleMode == PdfPageScaleMode.SHRINK) minOf(1f, fitScale) else fitScale
+                        val dw = contentW * sc
+                        val dh = contentH * sc
+                        val ox = (pageW - dw) * 0.5f
+                        val oy = (pageH - dh) * 0.5f
+                        RectF(ox, oy, ox + dw, oy + dh)
+                    } else {
+                        RectF(0f, 0f, pageW.toFloat(), pageH.toFloat())
+                    }
 
                     val page = pdf.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, idx + 1).create())
                     val canvas = page.canvas
+                    canvas.drawColor(Color.WHITE)
                     val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
                     val drawBmp = if (jpegQuality in 25..95) {
                         val baos = ByteArrayOutputStream()
@@ -326,7 +361,7 @@ object PdfSuiteProcessor {
                         ImageIO.decodeJpegBytes(baos.toByteArray()) ?: bmp
                     } else bmp
                     try {
-                        canvas.drawBitmap(drawBmp, null, RectF(0f, 0f, pageW.toFloat(), pageH.toFloat()), paint)
+                        canvas.drawBitmap(drawBmp, null, destRect, paint)
                     } finally {
                         if (drawBmp !== bmp && !drawBmp.isRecycled) drawBmp.recycle()
                     }

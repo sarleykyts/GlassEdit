@@ -121,7 +121,13 @@ import com.glassedit.app.ui.editor.CropZoomCanvas
 import com.glassedit.app.ui.editor.CutMergePreviewCanvas
 import com.glassedit.app.ui.editor.A4IdPrintCanvas
 import com.glassedit.app.ui.editor.PDF_SUITE_TOOL_IDS
+import com.glassedit.app.processing.utility.HandwritingFontStyle
+import com.glassedit.app.processing.utility.OcrHandwritingPdfExporter
+import com.glassedit.app.processing.utility.PasteIntoPdfMode
+import com.glassedit.app.ui.editor.AudioToolkitScreen
+import com.glassedit.app.ui.editor.CrossFeatureToolkitScreen
 import com.glassedit.app.ui.editor.PdfSuiteWorkspace
+import com.glassedit.app.ui.editor.VideoToolkitScreen
 import com.glassedit.app.ui.editor.PdfToolkitWorkspace
 import com.glassedit.app.ui.editor.PrintSheetPreviewCanvas
 import com.glassedit.app.ui.editor.STUDIO_TOOL_IDS
@@ -235,18 +241,19 @@ fun GlassEditAppRoot(
     var homeToast by remember { mutableStateOf<String?>(null) }
 
     var activeSharedPdfUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingAudioHandoffUri by remember { mutableStateOf<Uri?>(null) }
 
     // Handle Home Screen shortcuts, Open-With PDFs & Share-to-Croply intents
     LaunchedEffect(initialToolId, sharedImageUris, sharedPdfUri) {
         if (sharedPdfUri != null) {
-            val found = (ToolCatalog.all + ToolCatalog.pdfTools).firstOrNull { it.id == "pdf_viewer" }
+            val found = (ToolCatalog.all + ToolCatalog.pdfTools + ToolCatalog.crossTools + ToolCatalog.audioTools + ToolCatalog.videoTools).firstOrNull { it.id == "pdf_viewer" }
             if (found != null) {
                 activeSharedPdfUri = sharedPdfUri
                 route = AppRoute.Tool(found)
             }
             onConsumeLaunchIntent()
         } else if (!initialToolId.isNullOrBlank()) {
-            val found = (ToolCatalog.all + ToolCatalog.pdfTools).firstOrNull { it.id == initialToolId }
+            val found = (ToolCatalog.all + ToolCatalog.pdfTools + ToolCatalog.crossTools + ToolCatalog.audioTools + ToolCatalog.videoTools).firstOrNull { it.id == initialToolId }
             if (found != null) {
                 route = AppRoute.Tool(found)
             }
@@ -351,7 +358,13 @@ fun GlassEditAppRoot(
                         onOpenTool = { tool ->
                             recentToolIds.remove(tool.id)
                             recentToolIds.add(0, tool.id)
-                            activeToolkitTab = if (tool.id in ToolCatalog.pdfTools.map { it.id }) 1 else 0
+                            activeToolkitTab = when {
+                                tool.id.startsWith("pdf_") -> 1
+                                tool.id.startsWith("cross_") -> 2
+                                tool.id.startsWith("audio_") -> 3
+                                tool.id.startsWith("video_") -> 4
+                                else -> 0
+                            }
                             route = AppRoute.Tool(tool)
                         },
                         onOpenRecentFile = { _ -> },
@@ -2267,6 +2280,40 @@ fun GlassEditAppRoot(
                                 singlePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                             },
                         )
+                    } else if (tool.id == "pdf_zip" || tool.id.startsWith("cross_")) {
+                        CrossFeatureToolkitScreen(
+                            toolId = tool.id,
+                            outputProvider = outputProvider,
+                            isBusy = isBusy,
+                            onBusyChange = { isBusy = it },
+                            onToast = { toast = it },
+                        )
+                    } else if (tool.id.startsWith("audio_")) {
+                        AudioToolkitScreen(
+                            toolId = tool.id,
+                            initialAudioUri = pendingAudioHandoffUri,
+                            onConsumeInitialAudioUri = { pendingAudioHandoffUri = null },
+                            outputProvider = outputProvider,
+                            isBusy = isBusy,
+                            onBusyChange = { isBusy = it },
+                            onToast = { toast = it },
+                        )
+                    } else if (tool.id.startsWith("video_")) {
+                        VideoToolkitScreen(
+                            toolId = tool.id,
+                            outputProvider = outputProvider,
+                            isBusy = isBusy,
+                            onBusyChange = { isBusy = it },
+                            onToast = { toast = it },
+                            onOpenAudioWithUri = { audioUri ->
+                                pendingAudioHandoffUri = audioUri
+                                val target = ToolCatalog.audioTools.firstOrNull { it.id == "audio_trim_merge" }
+                                if (target != null) {
+                                    activeToolkitTab = 3
+                                    route = AppRoute.Tool(target)
+                                }
+                            },
+                        )
                     } else if (tool.id in PDF_SUITE_TOOL_IDS) {
                         PdfSuiteWorkspace(
                             toolId = tool.id,
@@ -3790,25 +3837,38 @@ fun GlassEditAppRoot(
                                     previewBitmap?.let { memeSrc ->
                                         var memeTopText by remember { mutableStateOf("") }
                                         var memeBotText by remember { mutableStateOf("") }
-                                        var memeBarStyle by remember { mutableStateOf(true) }
+                                        var memeBarStyle by remember { mutableStateOf(false) }
+                                        var memeTextColor by remember { mutableStateOf(android.graphics.Color.WHITE) }
                                         GlassCard(modifier = Modifier.fillMaxWidth()) {
                                             Text("Meme & Caption Styles", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.primaryInk)
                                             ScrollablePillRow {
-                                                GlassChip("Caption Bars", memeBarStyle, { memeBarStyle = true })
-                                                GlassChip("Classic Overlay", !memeBarStyle, { memeBarStyle = false })
+                                                GlassChip("Caption Bars", memeBarStyle, { memeBarStyle = true; memeTextColor = android.graphics.Color.BLACK })
+                                                GlassChip("Classic Overlay (Transparent)", !memeBarStyle, { memeBarStyle = false; memeTextColor = android.graphics.Color.WHITE })
+                                            }
+                                            Text("Text Color", fontSize = 10.sp, color = palette.secondaryInk)
+                                            ScrollablePillRow {
+                                                listOf(
+                                                    "White" to android.graphics.Color.WHITE,
+                                                    "Black" to android.graphics.Color.BLACK,
+                                                    "Yellow" to android.graphics.Color.YELLOW,
+                                                    "Cyan" to android.graphics.Color.CYAN,
+                                                    "Red" to android.graphics.Color.RED,
+                                                ).forEach { (lbl, col) ->
+                                                    GlassChip(lbl, memeTextColor == col, { memeTextColor = col })
+                                                }
                                             }
                                             OutlinedTextField(value = memeTopText, onValueChange = { memeTopText = it.take(60) }, label = { Text("Top caption") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                                             OutlinedTextField(value = memeBotText, onValueChange = { memeBotText = it.take(60) }, label = { Text("Bottom caption") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                                             Spacer(Modifier.height(6.dp))
                                             GlassPill(
-                                                text = if (memeBarStyle) "Apply Meme Bars" else "Apply Classic Meme",
+                                                text = if (memeBarStyle) "Apply Meme Bars" else "Apply Classic Overlay",
                                                 accented = true,
                                                 enabled = !isBusy && (memeTopText.isNotBlank() || memeBotText.isNotBlank()),
                                                 onClick = {
                                                     scope.launch {
                                                         isBusy = true
                                                         try {
-                                                            val resBmp = CreativeStudioProcessors.applyMemeCaption(memeSrc, memeTopText, memeBotText, barMode = memeBarStyle)
+                                                            val resBmp = CreativeStudioProcessors.applyMemeCaption(memeSrc, memeTopText, memeBotText, barMode = memeBarStyle, textArgb = memeTextColor)
                                                             workingBitmap = resBmp
                                                             previewBitmap = resBmp
                                                             toast = "Meme caption applied!"
@@ -4449,15 +4509,62 @@ fun GlassEditAppRoot(
                                                     }
                                                 })
                                                 if (ocrText.isNotBlank()) {
+                                                    var ocrFontStyle by remember { mutableStateOf(HandwritingFontStyle.CURSIVE) }
+                                                    var ocrInkColor by remember { mutableStateOf(android.graphics.Color.rgb(20, 35, 95)) }
+                                                    var ocrFontSizePt by remember { mutableStateOf(18f) }
+                                                    var ocrRuled by remember { mutableStateOf(false) }
+                                                    var pasteMode by remember { mutableStateOf(PasteIntoPdfMode.OVERLAY_ON_PAGE) }
+                                                    var pastePageNumText by remember { mutableStateOf("1") }
+                                                    var targetPdfUri by remember { mutableStateOf<Uri?>(null) }
+                                                    var targetPdfCount by remember { mutableStateOf(0) }
+                                                    val ocrPdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                                                        if (uri != null) {
+                                                            targetPdfUri = uri
+                                                            scope.launch {
+                                                                targetPdfCount = OcrHandwritingPdfExporter.getPdfPageCount(ctx, uri)
+                                                                toast = "Selected PDF ($targetPdfCount pages)"
+                                                            }
+                                                        }
+                                                    }
                                                     Spacer(Modifier.height(8.dp))
-                                                    Text(ocrText, fontSize = 13.sp, color = palette.primaryInk)
-                                                    Spacer(Modifier.height(8.dp))
+                                                    OutlinedTextField(
+                                                        value = ocrText,
+                                                        onValueChange = { ocrText = it },
+                                                        label = { Text("Edit extracted text") },
+                                                        minLines = 4,
+                                                        maxLines = 10,
+                                                        textStyle = androidx.compose.ui.text.TextStyle(
+                                                            fontSize = 14.sp,
+                                                            fontFamily = when (ocrFontStyle) {
+                                                                HandwritingFontStyle.CURSIVE -> androidx.compose.ui.text.font.FontFamily.Cursive
+                                                                HandwritingFontStyle.SERIF_ITALIC -> androidx.compose.ui.text.font.FontFamily.Serif
+                                                                else -> androidx.compose.ui.text.font.FontFamily.SansSerif
+                                                            },
+                                                        ),
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                    )
+                                                    Spacer(Modifier.height(6.dp))
+                                                    Text("Font Style (Handwriting / Normal)", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = palette.secondaryInk)
+                                                    ScrollablePillRow {
+                                                        HandwritingFontStyle.entries.forEach { fs ->
+                                                            GlassChip(fs.label, ocrFontStyle == fs, { ocrFontStyle = fs })
+                                                        }
+                                                    }
+                                                    ScrollablePillRow {
+                                                        GlassChip("Ink Blue", ocrInkColor == android.graphics.Color.rgb(20, 35, 95), { ocrInkColor = android.graphics.Color.rgb(20, 35, 95) })
+                                                        GlassChip("Ink Black", ocrInkColor == android.graphics.Color.BLACK, { ocrInkColor = android.graphics.Color.BLACK })
+                                                        GlassChip("Royal Pen", ocrInkColor == android.graphics.Color.rgb(25, 70, 175), { ocrInkColor = android.graphics.Color.rgb(25, 70, 175) })
+                                                        GlassChip("Ruled Lines", ocrRuled, { ocrRuled = !ocrRuled })
+                                                    }
+                                                    Text("Font size: ${ocrFontSizePt.toInt()} pt", fontSize = 10.sp, color = palette.secondaryInk)
+                                                    Slider(value = ocrFontSizePt, onValueChange = { ocrFontSizePt = it }, valueRange = 10f..32f)
+                                                    Spacer(Modifier.height(6.dp))
                                                     ScrollablePillRow {
                                                         GlassPill("Copy All Text", onClick = {
                                                             clipboard.setText(AnnotatedString(ocrText))
                                                             toast = "Copied text to clipboard"
                                                         })
-                                                        GlassPill("Save as .txt", accented = true, onClick = {
+                                                        GlassPill("Save as .txt", onClick = {
                                                             scope.launch {
                                                                 try {
                                                                     val txtBytes = ocrText.toByteArray(Charsets.UTF_8)
@@ -4469,6 +4576,63 @@ fun GlassEditAppRoot(
                                                                 }
                                                             }
                                                         })
+                                                        GlassPill("Export Blank Page PDF", accented = true, enabled = !isBusy, onClick = {
+                                                            scope.launch {
+                                                                isBusy = true
+                                                                try {
+                                                                    val pdfBytes = OcrHandwritingPdfExporter.exportToBlankPdf(ocrText, ocrFontStyle, ocrFontSizePt, ocrInkColor, ocrRuled)
+                                                                    val res = outputProvider.writeBytes("Croply_OCR_Handwriting_${System.currentTimeMillis()}.pdf", "application/pdf", pdfBytes)
+                                                                    toast = saveToastMessage(res, outputProvider.displayPath)
+                                                                } catch (e: Throwable) {
+                                                                    if (e is kotlinx.coroutines.CancellationException) throw e
+                                                                    toast = "PDF export failed: ${e.message ?: "Error"}"
+                                                                } finally { isBusy = false }
+                                                            }
+                                                        })
+                                                    }
+                                                    Spacer(Modifier.height(6.dp))
+                                                    Text("Paste into Existing PDF Page", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = palette.primaryInk)
+                                                    ScrollablePillRow {
+                                                        GlassPill(if (targetPdfUri != null) "PDF Picked ($targetPdfCount p)" else "Pick Target PDF", onClick = { ocrPdfPicker.launch(arrayOf("application/pdf")) })
+                                                        PasteIntoPdfMode.entries.forEach { pm ->
+                                                            GlassChip(pm.label, pasteMode == pm, { pasteMode = pm })
+                                                        }
+                                                    }
+                                                    if (targetPdfUri != null) {
+                                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                            OutlinedTextField(
+                                                                value = pastePageNumText,
+                                                                onValueChange = { pastePageNumText = it.filter { c -> c.isDigit() } },
+                                                                label = { Text("Page # (1–${targetPdfCount.coerceAtLeast(1)})") },
+                                                                singleLine = true,
+                                                                modifier = Modifier.weight(1f),
+                                                            )
+                                                            GlassPill("Paste & Export", accented = true, enabled = !isBusy, onClick = {
+                                                                val pUri = targetPdfUri ?: return@GlassPill
+                                                                val idx = ((pastePageNumText.toIntOrNull() ?: 1) - 1).coerceIn(0, (targetPdfCount - 1).coerceAtLeast(0))
+                                                                scope.launch {
+                                                                    isBusy = true
+                                                                    try {
+                                                                        val bytes = OcrHandwritingPdfExporter.pasteIntoExistingPdf(
+                                                                            context = ctx,
+                                                                            pdfUri = pUri,
+                                                                            text = ocrText,
+                                                                            targetPageIndex = idx,
+                                                                            mode = pasteMode,
+                                                                            fontStyle = ocrFontStyle,
+                                                                            textSizePt = ocrFontSizePt,
+                                                                            inkColorArgb = ocrInkColor,
+                                                                            ruledLines = ocrRuled,
+                                                                        )
+                                                                        val res = outputProvider.writeBytes("Croply_OCR_Pasted_${System.currentTimeMillis()}.pdf", "application/pdf", bytes)
+                                                                        toast = saveToastMessage(res, outputProvider.displayPath)
+                                                                    } catch (e: Throwable) {
+                                                                        if (e is kotlinx.coroutines.CancellationException) throw e
+                                                                        toast = "Paste failed: ${e.message ?: "Error"}"
+                                                                    } finally { isBusy = false }
+                                                                }
+                                                            })
+                                                        }
                                                     }
                                                 }
                                             }

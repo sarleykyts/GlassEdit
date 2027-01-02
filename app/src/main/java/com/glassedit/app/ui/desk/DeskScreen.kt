@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.items
@@ -90,6 +91,23 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Assignment
+import androidx.compose.material.icons.rounded.EnhancedEncryption
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.TextFormat
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.Slideshow
+import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.GifBox
+import androidx.compose.material.icons.rounded.MovieFilter
+import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.PhotoLibrary
@@ -259,33 +277,76 @@ fun DeskScreen(
 
             Spacer(Modifier.height(10.dp))
 
-            // -1 = Two-card Hub, 0 = Image Toolkit grid, 1 = PDF Toolkit grid
+            // -1 = Five-card Hub, 0 = Image, 1 = PDF, 2 = Cross Features, 3 = Audio, 4 = Video
             if (activeToolkitTab == -1) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    ToolkitHubCard(
-                        title = "Image Toolkit",
-                        countLabel = "${ToolCatalog.all.size} tools",
-                        sampleTools = "Compress, Adjust, Filters, Curves, Crop, Rotate, Collage, Layers, Draw, Meme, Photocopier, OCR, Background Removal, Watermark, Retouch & more…",
-                        icon = Icons.Rounded.PhotoLibrary,
-                        onClick = { onToolkitTabChange(0) },
-                        modifier = Modifier.weight(1f),
-                    )
-                    ToolkitHubCard(
-                        title = "PDF Toolkit",
-                        countLabel = "${ToolCatalog.pdfTools.size} tools",
-                        sampleTools = "Merge, Split, Organize, Rotate, Remove Pages, Compress, Grayscale, Sign, Watermark, Page Numbers, Crop, Redact, OCR, Viewer, Repair & more…",
-                        icon = Icons.Rounded.PictureAsPdf,
-                        onClick = { onToolkitTabChange(1) },
-                        modifier = Modifier.weight(1f),
-                    )
+                    item {
+                        ToolkitHubCard(
+                            title = "Image Toolkit",
+                            countLabel = "${ToolCatalog.all.size} tools",
+                            sampleTools = "Compress, Adjust, Filters, Crop, Draw, Meme, OCR Handwriting, Forms & more…",
+                            icon = Icons.Rounded.PhotoLibrary,
+                            onClick = { onToolkitTabChange(0) },
+                        )
+                    }
+                    item {
+                        ToolkitHubCard(
+                            title = "PDF Toolkit",
+                            countLabel = "${ToolCatalog.pdfTools.size} tools",
+                            sampleTools = "Convert Toolkit, Reader, Merge, Split, Crop & Resize, Sign, Redact, ZIP & more…",
+                            icon = Icons.Rounded.PictureAsPdf,
+                            onClick = { onToolkitTabChange(1) },
+                        )
+                    }
+                    item {
+                        ToolkitHubCard(
+                            title = "Cross Features",
+                            countLabel = "${ToolCatalog.crossTools.size} tools",
+                            sampleTools = "ZIP Archive, AES-256 Encrypt, Storage Browser, Word Count, Markdown, JSON/XML/YAML/CSV",
+                            icon = Icons.Rounded.Extension,
+                            onClick = { onToolkitTabChange(2) },
+                        )
+                    }
+                    item {
+                        ToolkitHubCard(
+                            title = "Audio Toolkit",
+                            countLabel = "${ToolCatalog.audioTools.size} tools",
+                            sampleTools = "Trim/Cut/Merge, Waveform, Normalize, Convert, Mono/Stereo, High-Pass, Speed, Tags, Fade",
+                            icon = Icons.Rounded.Audiotrack,
+                            onClick = { onToolkitTabChange(3) },
+                        )
+                    }
+                    item(span = { GridItemSpan(2) }) {
+                        ToolkitHubCard(
+                            title = "Video Toolkit",
+                            countLabel = "${ToolCatalog.videoTools.size} tools",
+                            sampleTools = "Trim/Cut, Edit & Join, Extract Audio, GIF Clip, Scale Down (1080/720), Speed, Aspect Ratio, Strip Metadata, Save Frame, Titles, Blur Box, Fit MB & Slideshow",
+                            icon = Icons.Rounded.VideoLibrary,
+                            onClick = { onToolkitTabChange(4) },
+                        )
+                    }
                 }
             } else {
-                val activeTools = if (activeToolkitTab == 0) ToolCatalog.all else ToolCatalog.pdfTools
+                val activeTools = when (activeToolkitTab) {
+                    0 -> ToolCatalog.all
+                    1 -> ToolCatalog.pdfTools
+                    2 -> ToolCatalog.crossTools
+                    3 -> ToolCatalog.audioTools
+                    else -> ToolCatalog.videoTools
+                }
+                val hubTitle = when (activeToolkitTab) {
+                    0 -> "Image Toolkit"
+                    1 -> "PDF Toolkit"
+                    2 -> "Cross Features"
+                    3 -> "Audio Toolkit"
+                    else -> "Video Toolkit"
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -302,7 +363,7 @@ fun DeskScreen(
                         )
                     }
                     Text(
-                        text = if (activeToolkitTab == 0) "Image Toolkit" else "PDF Toolkit",
+                        text = hubTitle,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = palette.primaryInk,
@@ -330,15 +391,25 @@ fun DeskScreen(
                     items(
                         items = activeTools,
                         key = { it.id },
-                        contentType = { "tool_card" },
+                        span = { tool ->
+                            if (tool.id == "pdf_convert") GridItemSpan(maxLineSpan) else GridItemSpan(1)
+                        },
+                        contentType = { if (it.id == "pdf_convert") "convert_banner" else "tool_card" },
                     ) { tool ->
                         val isRecent = tool.id in recentSet
                         val openAction = remember(tool.id, onOpenTool) { { onOpenTool(tool) } }
-                        ToolGridCell(
-                            tool = tool,
-                            showRecentDot = isRecent,
-                            onClick = openAction,
-                        )
+                        if (tool.id == "pdf_convert") {
+                            ConvertToolkitBannerCard(
+                                tool = tool,
+                                onClick = openAction,
+                            )
+                        } else {
+                            ToolGridCell(
+                                tool = tool,
+                                showRecentDot = isRecent,
+                                onClick = openAction,
+                            )
+                        }
                     }
                 }
             }
@@ -359,7 +430,7 @@ private fun ToolkitHubCard(
 ) {
     val palette = LocalGlassPalette.current
     GlassCard(
-        modifier = modifier.height(260.dp),
+        modifier = modifier.height(175.dp),
         onClick = onClick,
     ) {
         Icon(
@@ -391,6 +462,49 @@ private fun ToolkitHubCard(
             color = palette.secondaryInk,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+
+@Composable
+private fun ConvertToolkitBannerCard(
+    tool: ToolDescriptor,
+    onClick: () -> Unit,
+) {
+    val palette = LocalGlassPalette.current
+    GlassCard(
+        modifier = Modifier.fillMaxWidth().height(104.dp),
+        onClick = onClick,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().fillMaxHeight(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.SwapHoriz,
+                contentDescription = tool.name,
+                modifier = Modifier.size(30.dp),
+                tint = palette.accentSky,
+            )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = tool.name,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.primaryInk,
+                    maxLines = 1,
+                )
+                Text(
+                    text = "PDF → Word (DOC/DOCX)  ·  Word → PDF  ·  PDF → PPT (PPT/PPTX)  ·  PPT → PDF  ·  PDF → Markdown  ·  Text (.txt / Paste) → PDF",
+                    fontSize = 10.sp,
+                    lineHeight = 13.sp,
+                    color = palette.secondaryInk,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
 
@@ -505,5 +619,34 @@ private fun toolIconFor(id: String): ImageVector = when (id) {
     "pdf_protect" -> Icons.Rounded.Lock
     "pdf_forms" -> Icons.Rounded.Assignment
     "img_forms" -> Icons.Rounded.Assignment
+    "pdf_zip" -> Icons.Rounded.FolderZip
+    "cross_zip" -> Icons.Rounded.FolderZip
+    "cross_encrypt" -> Icons.Rounded.EnhancedEncryption
+    "cross_storage" -> Icons.Rounded.FolderOpen
+    "cross_word_count" -> Icons.Rounded.TextFormat
+    "cross_markdown" -> Icons.Rounded.Description
+    "cross_data_tools" -> Icons.Rounded.Code
+    "audio_trim_merge" -> Icons.Rounded.ContentCut
+    "audio_normalize" -> Icons.Rounded.VolumeUp
+    "audio_convert" -> Icons.Rounded.SwapHoriz
+    "audio_channels" -> Icons.Rounded.GraphicEq
+    "audio_highpass" -> Icons.Rounded.Tune
+    "audio_speed" -> Icons.Rounded.Speed
+    "audio_compress" -> Icons.Rounded.Compress
+    "audio_tags" -> Icons.Rounded.Album
+    "audio_fade" -> Icons.Rounded.GraphicEq
+    "video_trim_cut" -> Icons.Rounded.ContentCut
+    "video_edit_join" -> Icons.Rounded.MovieFilter
+    "video_extract_audio" -> Icons.Rounded.Audiotrack
+    "video_gif_webp" -> Icons.Rounded.GifBox
+    "video_scale_down" -> Icons.Rounded.FitScreen
+    "video_speed" -> Icons.Rounded.Speed
+    "video_aspect" -> Icons.Rounded.AspectRatio
+    "video_strip_meta" -> Icons.Rounded.VisibilityOff
+    "video_save_frame" -> Icons.Rounded.Image
+    "video_titles" -> Icons.Rounded.Subtitles
+    "video_blur_box" -> Icons.Rounded.BlurOn
+    "video_compress" -> Icons.Rounded.Compress
+    "video_slideshow" -> Icons.Rounded.Slideshow
     else -> Icons.Rounded.Image
 }

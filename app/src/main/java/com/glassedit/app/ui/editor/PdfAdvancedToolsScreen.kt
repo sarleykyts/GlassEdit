@@ -87,6 +87,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.glassedit.app.processing.ai.OcrEngine
 import com.glassedit.app.processing.utility.FormFieldType
+import com.glassedit.app.processing.utility.CrossFeatureEngine
 import com.glassedit.app.processing.utility.PdfConvertEngine
 import com.glassedit.app.processing.utility.PdfConvertMode
 import com.glassedit.app.processing.utility.PdfFormField
@@ -140,6 +141,21 @@ internal fun ColumnScope.PdfConvertToolScreen(
     DisposableEffect(Unit) { onDispose { runCatching { ocrEngine.close() } } }
 
     var mode by remember { mutableStateOf(PdfConvertMode.PDF_TO_WORD) }
+    var textToPdfActive by remember { mutableStateOf(false) }
+    var rawTextInput by remember { mutableStateOf("") }
+    var rawTextTitle by remember { mutableStateOf("") }
+    var rawTextFontPt by remember { mutableStateOf(12f) }
+    val txtImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val content = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    ctx.applicationContext.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                }
+                rawTextInput = content
+                onToast("Loaded ${content.length} characters from file")
+            }
+        }
+    }
     var pdfPages by remember { mutableStateOf<List<PdfPageRef>>(emptyList()) }
     var sourceUri by remember { mutableStateOf<Uri?>(null) }
     var sourceName by remember { mutableStateOf("") }
@@ -204,9 +220,15 @@ internal fun ColumnScope.PdfConvertToolScreen(
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         ScrollablePillRow {
+            GlassChip(
+                label = "Text → PDF",
+                selected = textToPdfActive,
+                onClick = { textToPdfActive = true },
+            )
             PdfConvertMode.entries.forEach { m ->
-                GlassChip(label = m.shortLabel, selected = mode == m,
+                GlassChip(label = m.shortLabel, selected = !textToPdfActive && mode == m,
                     onClick = {
+                        textToPdfActive = false
                         if (mode != m) {
                             mode = m
                             statusMsg = ""
@@ -216,7 +238,54 @@ internal fun ColumnScope.PdfConvertToolScreen(
             }
         }
 
-        GlassCard(modifier = Modifier.fillMaxWidth()) {
+        if (textToPdfActive) {
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Text → PDF Converter", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = palette.primaryInk)
+                    Text("Import a .txt file or paste text directly, then export as a clean A4 PDF.", fontSize = 12.sp, color = palette.secondaryInk)
+                    ScrollablePillRow {
+                        GlassChip("Import .txt File", selected = false, onClick = { txtImportLauncher.launch(arrayOf("text/*")) })
+                        if (rawTextInput.isNotBlank()) GlassChip("Clear Text", selected = false, onClick = { rawTextInput = "" })
+                    }
+                    OutlinedTextField(
+                        value = rawTextTitle,
+                        onValueChange = { rawTextTitle = it },
+                        label = { Text("Optional document title") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = rawTextInput,
+                        onValueChange = { rawTextInput = it },
+                        label = { Text("Paste or type text") },
+                        minLines = 7,
+                        maxLines = 16,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text("Font size: ${"%.0f".format(rawTextFontPt)} pt", fontSize = 11.sp, color = palette.secondaryInk)
+                    Slider(value = rawTextFontPt, onValueChange = { rawTextFontPt = it }, valueRange = 8f..24f)
+                    GlassChip(
+                        label = "Export Text as PDF",
+                        selected = rawTextInput.isNotBlank() && !isBusy,
+                        onClick = {
+                            if (isBusy || rawTextInput.isBlank()) { onToast("Paste text or import a .txt file first"); return@GlassChip }
+                            scope.launch {
+                                onBusyChange(true)
+                                try {
+                                    val bytes = CrossFeatureEngine.exportPlainTextToPdf(rawTextInput, rawTextTitle, fontSizePt = rawTextFontPt)
+                                    when (val res = outputProvider.writeBytes("Croply_Text_${System.currentTimeMillis()}.pdf", "application/pdf", bytes)) {
+                                        is SaveResult.Success -> onToast("Saved ${res.finalFileName} to ${outputProvider.displayPath}")
+                                        is SaveResult.Failure -> onToast("Save failed: ${res.message}")
+                                    }
+                                } catch (ce: CancellationException) { throw ce }
+                                catch (t: Throwable) { onToast("Export failed: ${t.message ?: "error"}") }
+                                finally { onBusyChange(false) }
+                            }
+                        },
+                    )
+                }
+            }
+        } else GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Rounded.SwapHoriz, contentDescription = null, tint = palette.accentSky)

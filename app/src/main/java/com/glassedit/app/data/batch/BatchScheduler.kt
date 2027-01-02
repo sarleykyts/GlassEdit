@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import java.util.concurrent.atomic.AtomicInteger
@@ -48,14 +49,15 @@ object BatchScheduler {
                         false
                     }
                     if (success) completed.incrementAndGet() else failed.incrementAndGet()
-                    onProgress(
-                        BatchProgress(
-                            completed = completed.get(),
-                            failed = failed.get(),
-                            total = total,
-                            currentFile = item.displayName,
-                        )
+                    val snap = BatchProgress(
+                        completed = completed.get(),
+                        failed = failed.get(),
+                        total = total,
+                        currentFile = item.displayName,
                     )
+                    withContext(Dispatchers.Main) {
+                        onProgress(snap)
+                    }
                 }
             }
         }.awaitAll()
