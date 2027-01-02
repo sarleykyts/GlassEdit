@@ -126,7 +126,7 @@ fun AudioToolkitScreen(
     suspend fun saveAudio(fileName: String, mime: String, bytes: ByteArray) {
         when (val res = outputProvider.writeBytes(fileName, mime, bytes)) {
             is SaveResult.Success -> onToast("Saved ${res.finalFileName} (${CrossFeatureEngine.formatBytes(bytes.size.toLong())})")
-            is SaveResult.Failure -> onToast("Save failed: ${res.message}")
+            is SaveResult.Failure -> onToast("Save failed: ${res.reason}")
         }
     }
 

@@ -275,7 +275,7 @@ internal fun ColumnScope.PdfConvertToolScreen(
                                     val bytes = CrossFeatureEngine.exportPlainTextToPdf(rawTextInput, rawTextTitle, fontSizePt = rawTextFontPt)
                                     when (val res = outputProvider.writeBytes("Croply_Text_${System.currentTimeMillis()}.pdf", "application/pdf", bytes)) {
                                         is SaveResult.Success -> onToast("Saved ${res.finalFileName} to ${outputProvider.displayPath}")
-                                        is SaveResult.Failure -> onToast("Save failed: ${res.message}")
+                                        is SaveResult.Failure -> onToast("Save failed: ${res.reason}")
                                     }
                                 } catch (ce: CancellationException) { throw ce }
                                 catch (t: Throwable) { onToast("Export failed: ${t.message ?: "error"}") }

@@ -4521,7 +4521,7 @@ fun GlassEditAppRoot(
                                                         if (uri != null) {
                                                             targetPdfUri = uri
                                                             scope.launch {
-                                                                targetPdfCount = OcrHandwritingPdfExporter.getPdfPageCount(ctx, uri)
+                                                                targetPdfCount = OcrHandwritingPdfExporter.getPdfPageCount(context, uri)
                                                                 toast = "Selected PDF ($targetPdfCount pages)"
                                                             }
                                                         }
@@ -4614,7 +4614,7 @@ fun GlassEditAppRoot(
                                                                     isBusy = true
                                                                     try {
                                                                         val bytes = OcrHandwritingPdfExporter.pasteIntoExistingPdf(
-                                                                            context = ctx,
+                                                                            context = context,
                                                                             pdfUri = pUri,
                                                                             text = ocrText,
                                                                             targetPageIndex = idx,

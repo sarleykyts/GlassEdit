@@ -93,7 +93,7 @@ fun CrossFeatureToolkitScreen(
     suspend fun saveResult(fileName: String, mime: String, bytes: ByteArray) {
         when (val res = outputProvider.writeBytes(fileName, mime, bytes)) {
             is SaveResult.Success -> onToast("Saved ${res.finalFileName} to ${outputProvider.displayPath}")
-            is SaveResult.Failure -> onToast("Save failed: ${res.message}")
+            is SaveResult.Failure -> onToast("Save failed: ${res.reason}")
         }
     }
 
