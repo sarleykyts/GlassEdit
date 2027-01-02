@@ -127,8 +127,7 @@ internal fun ColumnScope.ImageFormsToolScreen(
     outputProvider: OutputPathProvider,
     isBusy: Boolean,
     onBusyChange: (Boolean) -> Unit,
-    onToast: (String) -> Unit,
-) {
+    onToast: (String) -> Unit) {
     val palette = LocalGlassPalette.current
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -202,8 +201,7 @@ internal fun ColumnScope.ImageFormsToolScreen(
                 }
                 signingFieldId = null
                 onToast("Signature attached")
-            },
-        )
+            })
     }
 
     if (templateDialogOpen) {
@@ -217,8 +215,7 @@ internal fun ColumnScope.ImageFormsToolScreen(
                 templateDialogOpen = false
                 onToast("Loaded ${loaded.size} template fields")
             },
-            onToast = onToast,
-        )
+            onToast = onToast)
     }
 
     fun addManualField(type: FormFieldType) {
@@ -245,8 +242,7 @@ internal fun ColumnScope.ImageFormsToolScreen(
             normRect = rect,
             value = if (type == FormFieldType.DATE) todayFormatted() else "",
             options = opts,
-            selectedOption = opts.firstOrNull().orEmpty(),
-        )
+            selectedOption = opts.firstOrNull().orEmpty())
         fields.add(f)
         selectedFieldId = f.id
         optionsDraft = opts.joinToString(", ")
@@ -258,22 +254,14 @@ internal fun ColumnScope.ImageFormsToolScreen(
             .weight(1f)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
         // Top action card
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ScrollablePillRow {
-                    GlassChip(
-                        selected = true,
-                        onClick = { if (!isBusy) picker.launch(arrayOf("image/*")) },
-                    ) {
-                        Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(15.dp), tint = palette.ink)
-                        Spacer(Modifier.width(4.dp))
-                        Text(if (loadedImages.isEmpty()) "Select Images" else "Change (${loadedImages.size})", fontSize = 12.sp, color = palette.ink)
-                    }
-                    GlassChip(
-                        selected = activeBmp != null && !isBusy,
+                    GlassChip(label = if (loadedImages.isEmpty()) "Select Images" else "Change (${loadedImages.size})", selected = true,
+                        onClick = { if (!isBusy) picker.launch(arrayOf("image/*")) })
+                    GlassChip(label = "Auto-Detect", selected = activeBmp != null && !isBusy,
                         onClick = {
                             val bmp = activeBmp ?: run { onToast("Select an image first"); return@GlassChip }
                             scope.launch {
@@ -293,43 +281,24 @@ internal fun ColumnScope.ImageFormsToolScreen(
                                     onBusyChange(false)
                                 }
                             }
-                        },
-                    ) {
-                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(15.dp), tint = palette.ink)
-                        Spacer(Modifier.width(4.dp))
-                        Text("Auto-Detect", fontSize = 12.sp, color = palette.ink)
-                    }
-                    GlassChip(selected = false, onClick = { templateDialogOpen = true }) {
-                        Icon(Icons.Rounded.Bookmark, contentDescription = null, modifier = Modifier.size(15.dp), tint = palette.ink)
-                        Spacer(Modifier.width(4.dp))
-                        Text("Templates", fontSize = 12.sp, color = palette.ink)
-                    }
+                        })
+                    GlassChip(label = "Templates", selected = false, onClick = { templateDialogOpen = true })
                     if (fields.isNotEmpty()) {
-                        GlassChip(
-                            selected = false,
+                        GlassChip(label = "Clear", selected = false,
                             onClick = {
                                 for (i in fields.indices) {
                                     fields[i] = fields[i].copy(value = "", checked = false, selectedOption = fields[i].options.firstOrNull().orEmpty())
                                 }
                                 signatures.clear()
                                 onToast("Cleared all entered values")
-                            },
-                        ) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(14.dp), tint = palette.ink)
-                            Spacer(Modifier.width(3.dp))
-                            Text("Clear", fontSize = 12.sp, color = palette.ink)
-                        }
+                            })
                     }
                 }
 
                 // Add Field palette (Text, Checkbox, Choice, List, Date, Signature)
                 ScrollablePillRow {
                     FormFieldType.entries.forEach { ft ->
-                        GlassChip(selected = false, onClick = { addManualField(ft) }) {
-                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(14.dp), tint = palette.ink)
-                            Spacer(Modifier.width(3.dp))
-                            Text(ft.shortLabel, fontSize = 11.sp, color = palette.ink)
-                        }
+                        GlassChip(label = ft.shortLabel, selected = false, onClick = { addManualField(ft) })
                     }
                 }
 
@@ -337,15 +306,10 @@ internal fun ColumnScope.ImageFormsToolScreen(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        GlassChip(selected = false, onClick = { if (activeIdx > 0) activeIdx-- }) {
-                            Text("Prev", fontSize = 11.sp, color = palette.ink)
-                        }
-                        Text("Image ${activeIdx + 1} / ${loadedImages.size}", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = palette.ink)
-                        GlassChip(selected = false, onClick = { if (activeIdx < loadedImages.lastIndex) activeIdx++ }) {
-                            Text("Next", fontSize = 11.sp, color = palette.ink)
-                        }
+                        horizontalArrangement = Arrangement.SpaceBetween) {
+                        GlassChip(label = "Prev", selected = false, onClick = { if (activeIdx > 0) activeIdx-- })
+                        Text("Image ${activeIdx + 1} / ${loadedImages.size}", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = palette.primaryInk)
+                        GlassChip(label = "Next", selected = false, onClick = { if (activeIdx < loadedImages.lastIndex) activeIdx++ })
                     }
                 }
             }
@@ -359,15 +323,13 @@ internal fun ColumnScope.ImageFormsToolScreen(
                     .fillMaxWidth()
                     .aspectRatio(ratio)
                     .clip(RoundedCornerShape(10.dp))
-                    .border(1.dp, palette.ink.copy(alpha = 0.2f), RoundedCornerShape(10.dp))
-                    .background(Color.White),
-            ) {
+                    .border(1.dp, palette.primaryInk.copy(alpha = 0.2f), RoundedCornerShape(10.dp))
+                    .background(Color.White)) {
                 Image(
                     bitmap = activeBmp.asImageBitmap(),
                     contentDescription = "Image form preview",
                     contentScale = ContentScale.FillBounds,
-                    modifier = Modifier.fillMaxSize(),
-                )
+                    modifier = Modifier.fillMaxSize())
                 Canvas(
                     modifier = Modifier
                         .fillMaxSize()
@@ -396,8 +358,7 @@ internal fun ColumnScope.ImageFormsToolScreen(
                                 val nt = (f.normRect.top + dy).coerceIn(0f, 1f - fh)
                                 fields[idx] = f.copy(normRect = RectF(nl, nt, nl + fw, nt + fh))
                             }
-                        },
-                ) {
+                        }) {
                     pageFields.forEach { f ->
                         val isSel = f.id == selectedFieldId
                         val strokeColor = when (f.type) {
@@ -415,14 +376,12 @@ internal fun ColumnScope.ImageFormsToolScreen(
                         drawRect(
                             color = strokeColor.copy(alpha = if (isSel) 0.28f else 0.14f),
                             topLeft = Offset(left, top),
-                            size = Size(w, h),
-                        )
+                            size = Size(w, h))
                         drawRect(
                             color = strokeColor,
                             topLeft = Offset(left, top),
                             size = Size(w, h),
-                            style = Stroke(width = if (isSel) 4f else 2f),
-                        )
+                            style = Stroke(width = if (isSel) 4f else 2f))
                     }
                 }
             }
@@ -437,9 +396,8 @@ internal fun ColumnScope.ImageFormsToolScreen(
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("Edit: ${selectedField.type.label}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.ink)
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text("Edit: ${selectedField.type.label}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.primaryInk)
                             IconButton(onClick = {
                                 signatures.remove(selectedField.id)
                                 fields.removeAt(idx)
@@ -453,8 +411,7 @@ internal fun ColumnScope.ImageFormsToolScreen(
                             onValueChange = { fields[idx] = fields[idx].copy(label = it) },
                             label = { Text("Field Label") },
                             singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                            modifier = Modifier.fillMaxWidth())
                         if (selectedField.type == FormFieldType.MULTIPLE_CHOICE || selectedField.type == FormFieldType.LIST) {
                             OutlinedTextField(
                                 value = optionsDraft,
@@ -463,32 +420,28 @@ internal fun ColumnScope.ImageFormsToolScreen(
                                     val opts = it.split(',').map { s -> s.trim() }.filter { s -> s.isNotEmpty() }
                                     fields[idx] = fields[idx].copy(
                                         options = opts,
-                                        selectedOption = if (fields[idx].selectedOption in opts) fields[idx].selectedOption else opts.firstOrNull().orEmpty(),
-                                    )
+                                        selectedOption = if (fields[idx].selectedOption in opts) fields[idx].selectedOption else opts.firstOrNull().orEmpty())
                                 },
                                 label = { Text("Options (comma-separated)") },
                                 singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
+                                modifier = Modifier.fillMaxWidth())
                         }
-                        Text("Width", fontSize = 11.sp, color = palette.inkMuted)
+                        Text("Width", fontSize = 11.sp, color = palette.secondaryInk)
                         Slider(
                             value = selectedField.normRect.width().coerceIn(0.03f, 0.90f),
                             onValueChange = { nw ->
                                 val r = fields[idx].normRect
                                 fields[idx] = fields[idx].copy(normRect = RectF(r.left, r.top, (r.left + nw).coerceAtMost(0.98f), r.bottom))
                             },
-                            valueRange = 0.03f..0.85f,
-                        )
-                        Text("Height", fontSize = 11.sp, color = palette.inkMuted)
+                            valueRange = 0.03f..0.85f)
+                        Text("Height", fontSize = 11.sp, color = palette.secondaryInk)
                         Slider(
                             value = selectedField.normRect.height().coerceIn(0.02f, 0.30f),
                             onValueChange = { nh ->
                                 val r = fields[idx].normRect
                                 fields[idx] = fields[idx].copy(normRect = RectF(r.left, r.top, r.right, (r.top + nh).coerceAtMost(0.98f)))
                             },
-                            valueRange = 0.02f..0.28f,
-                        )
+                            valueRange = 0.02f..0.28f)
                     }
                 }
             }
@@ -498,7 +451,7 @@ internal fun ColumnScope.ImageFormsToolScreen(
         if (fields.isNotEmpty()) {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Fill Form Fields (${fields.size})", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.ink)
+                    Text("Fill Form Fields (${fields.size})", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.primaryInk)
                     fields.forEachIndexed { idx, f ->
                         when (f.type) {
                             FormFieldType.TEXT -> {
@@ -507,8 +460,7 @@ internal fun ColumnScope.ImageFormsToolScreen(
                                     onValueChange = { fields[idx] = f.copy(value = it) },
                                     label = { Text("${f.label} (Img ${f.pageIndex + 1})") },
                                     singleLine = true,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
+                                    modifier = Modifier.fillMaxWidth())
                             }
                             FormFieldType.DATE -> {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -517,31 +469,20 @@ internal fun ColumnScope.ImageFormsToolScreen(
                                         onValueChange = { fields[idx] = f.copy(value = it) },
                                         label = { Text("${f.label} (Img ${f.pageIndex + 1})") },
                                         singleLine = true,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    GlassChip(selected = false, onClick = { fields[idx] = f.copy(value = todayFormatted()) }) {
-                                        Icon(Icons.Rounded.Today, contentDescription = null, modifier = Modifier.size(14.dp), tint = palette.ink)
-                                        Spacer(Modifier.width(3.dp))
-                                        Text("Today", fontSize = 11.sp, color = palette.ink)
-                                    }
+                                        modifier = Modifier.weight(1f))
+                                    GlassChip(label = "Today", selected = false, onClick = { fields[idx] = f.copy(value = todayFormatted()) })
                                 }
                             }
                             FormFieldType.SIGNATURE -> {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
+                                    horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text(
                                         "${f.label}: ${if (signatures.containsKey(f.id)) "Signed ✓" else "Not signed"}",
                                         fontSize = 12.sp,
-                                        color = palette.ink,
-                                    )
-                                    GlassChip(selected = !signatures.containsKey(f.id), onClick = { signingFieldId = f.id }) {
-                                        Icon(Icons.Rounded.Draw, contentDescription = null, modifier = Modifier.size(14.dp), tint = palette.ink)
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(if (signatures.containsKey(f.id)) "Re-sign" else "Draw Signature", fontSize = 11.sp, color = palette.ink)
-                                    }
+                                        color = palette.primaryInk)
+                                    GlassChip(label = if (signatures.containsKey(f.id)) "Re-sign" else "Draw Signature", selected = !signatures.containsKey(f.id), onClick = { signingFieldId = f.id })
                                 }
                             }
                             FormFieldType.CHECKBOX -> {
@@ -549,24 +490,19 @@ internal fun ColumnScope.ImageFormsToolScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clickable { fields[idx] = f.copy(checked = !f.checked) },
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
+                                    verticalAlignment = Alignment.CenterVertically) {
                                     Checkbox(checked = f.checked, onCheckedChange = { fields[idx] = f.copy(checked = it) })
-                                    Text("${f.label} (Img ${f.pageIndex + 1})", fontSize = 13.sp, color = palette.ink)
+                                    Text("${f.label} (Img ${f.pageIndex + 1})", fontSize = 13.sp, color = palette.primaryInk)
                                 }
                             }
                             FormFieldType.MULTIPLE_CHOICE, FormFieldType.LIST -> {
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text("${f.label} (Img ${f.pageIndex + 1})", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = palette.ink)
+                                    Text("${f.label} (Img ${f.pageIndex + 1})", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = palette.primaryInk)
                                     ScrollablePillRow {
                                         val opts = if (f.options.isNotEmpty()) f.options else listOf("Option 1", "Option 2")
                                         opts.forEach { opt ->
-                                            GlassChip(
-                                                selected = f.selectedOption == opt,
-                                                onClick = { fields[idx] = f.copy(selectedOption = opt) },
-                                            ) {
-                                                Text(opt, fontSize = 11.sp, color = palette.ink)
-                                            }
+                                            GlassChip(label = opt, selected = f.selectedOption == opt,
+                                                onClick = { fields[idx] = f.copy(selectedOption = opt) })
                                         }
                                     }
                                 }
@@ -578,15 +514,14 @@ internal fun ColumnScope.ImageFormsToolScreen(
         }
 
         if (statusMsg.isNotBlank()) {
-            Text(statusMsg, fontSize = 12.sp, color = palette.accent)
+            Text(statusMsg, fontSize = 12.sp, color = palette.accentSky)
         }
 
         // Export Buttons: Save Fillable PDF | Save Flattened PDF | Save PNG | Save JPEG
         val canExport = !isBusy && loadedImages.isNotEmpty()
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GlassChip(
-                    selected = canExport,
+                GlassChip(label = "Fillable PDF", selected = canExport,
                     onClick = {
                         if (!canExport) { onToast("Select an image first"); return@GlassChip }
                         scope.launch {
@@ -603,14 +538,8 @@ internal fun ColumnScope.ImageFormsToolScreen(
                             finally { onBusyChange(false) }
                         }
                     },
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Icon(Icons.Rounded.CheckBox, contentDescription = null, modifier = Modifier.size(15.dp), tint = palette.ink)
-                    Spacer(Modifier.width(4.dp))
-                    Text("Fillable PDF", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.ink)
-                }
-                GlassChip(
-                    selected = false,
+                    modifier = Modifier.weight(1f))
+                GlassChip(label = "Flattened PDF", selected = false,
                     onClick = {
                         if (!canExport) { onToast("Select an image first"); return@GlassChip }
                         scope.launch {
@@ -627,16 +556,10 @@ internal fun ColumnScope.ImageFormsToolScreen(
                             finally { onBusyChange(false) }
                         }
                     },
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(15.dp), tint = palette.ink)
-                    Spacer(Modifier.width(4.dp))
-                    Text("Flattened PDF", fontSize = 12.sp, color = palette.ink)
-                }
+                    modifier = Modifier.weight(1f))
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GlassChip(
-                    selected = false,
+                GlassChip(label = "Save Filled PNG", selected = false,
                     onClick = {
                         val bmp = activeBmp ?: run { onToast("Select an image first"); return@GlassChip }
                         scope.launch {
@@ -653,14 +576,8 @@ internal fun ColumnScope.ImageFormsToolScreen(
                             finally { onBusyChange(false) }
                         }
                     },
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(15.dp), tint = palette.ink)
-                    Spacer(Modifier.width(4.dp))
-                    Text("Save Filled PNG", fontSize = 12.sp, color = palette.ink)
-                }
-                GlassChip(
-                    selected = false,
+                    modifier = Modifier.weight(1f))
+                GlassChip(label = "Save Filled JPEG", selected = false,
                     onClick = {
                         val bmp = activeBmp ?: run { onToast("Select an image first"); return@GlassChip }
                         scope.launch {
@@ -677,12 +594,7 @@ internal fun ColumnScope.ImageFormsToolScreen(
                             finally { onBusyChange(false) }
                         }
                     },
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(15.dp), tint = palette.ink)
-                    Spacer(Modifier.width(4.dp))
-                    Text("Save Filled JPEG", fontSize = 12.sp, color = palette.ink)
-                }
+                    modifier = Modifier.weight(1f))
             }
         }
         Spacer(Modifier.height(16.dp))
@@ -692,8 +604,7 @@ internal fun ColumnScope.ImageFormsToolScreen(
 @Composable
 internal fun SignaturePadDialog(
     onDismiss: () -> Unit,
-    onSave: (Bitmap) -> Unit,
-) {
+    onSave: (Bitmap) -> Unit) {
     val strokes = remember { mutableStateListOf<List<Offset>>() }
     var activeStroke by remember { mutableStateOf<List<Offset>>(emptyList()) }
     var padW by remember { mutableIntStateOf(400) }
@@ -709,8 +620,7 @@ internal fun SignaturePadDialog(
                     .height(150.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(Color.White)
-                    .border(1.dp, Color.Gray.copy(alpha = 0.4f), RoundedCornerShape(10.dp)),
-            ) {
+                    .border(1.dp, Color.Gray.copy(alpha = 0.4f), RoundedCornerShape(10.dp))) {
                 Canvas(
                     modifier = Modifier
                         .fillMaxSize()
@@ -724,10 +634,8 @@ internal fun SignaturePadDialog(
                                 onDragEnd = {
                                     if (activeStroke.size > 1) strokes.add(activeStroke)
                                     activeStroke = emptyList()
-                                },
-                            )
-                        },
-                ) {
+                                })
+                        }) {
                     padW = size.width.toInt().coerceAtLeast(240)
                     padH = size.height.toInt().coerceAtLeast(100)
                     (strokes + listOf(activeStroke)).forEach { pts ->
@@ -769,10 +677,8 @@ internal fun SignaturePadDialog(
                         c.drawPath(path, paint)
                     }
                     onSave(bmp)
-                },
-            ) { Text("Use Signature") }
-        },
-    )
+                }) { Text("Use Signature") }
+        })
 }
 
 @Composable
@@ -780,8 +686,7 @@ internal fun FormTemplatesDialog(
     currentFields: List<PdfFormField>,
     onDismiss: () -> Unit,
     onLoadTemplate: (List<PdfFormField>) -> Unit,
-    onToast: (String) -> Unit,
-) {
+    onToast: (String) -> Unit) {
     val ctx = LocalContext.current
     var nameDraft by remember { mutableStateOf("") }
     var templates by remember { mutableStateOf(PdfFormsEngine.listTemplates(ctx)) }
@@ -796,8 +701,7 @@ internal fun FormTemplatesDialog(
                     onValueChange = { nameDraft = it },
                     label = { Text("Save current layout as...") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                    modifier = Modifier.fillMaxWidth())
                 TextButton(
                     onClick = {
                         if (nameDraft.isBlank()) {
@@ -810,8 +714,7 @@ internal fun FormTemplatesDialog(
                             nameDraft = ""
                             onToast("Template saved offline")
                         }
-                    },
-                ) { Text("Save Template (${currentFields.size} fields)") }
+                    }) { Text("Save Template (${currentFields.size} fields)") }
 
                 if (templates.isEmpty()) {
                     Text("No saved templates yet.", fontSize = 12.sp, color = Color.Gray)
@@ -820,8 +723,7 @@ internal fun FormTemplatesDialog(
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
+                            verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 tpl,
                                 fontSize = 13.sp,
@@ -831,14 +733,12 @@ internal fun FormTemplatesDialog(
                                         val loaded = PdfFormsEngine.loadTemplate(ctx, tpl)
                                         onLoadTemplate(loaded)
                                     }
-                                    .padding(vertical = 6.dp),
-                            )
+                                    .padding(vertical = 6.dp))
                             IconButton(
                                 onClick = {
                                     PdfFormsEngine.deleteTemplate(ctx, tpl)
                                     templates = PdfFormsEngine.listTemplates(ctx)
-                                },
-                            ) {
+                                }) {
                                 Icon(Icons.Rounded.Delete, contentDescription = "Delete template", tint = Color(0xFFDC2626))
                             }
                         }
@@ -846,6 +746,5 @@ internal fun FormTemplatesDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-    )
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } })
 }

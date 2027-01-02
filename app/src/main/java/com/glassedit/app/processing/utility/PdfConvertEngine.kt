@@ -109,7 +109,7 @@ object PdfConvertEngine {
     ): ByteArray = withContext(Dispatchers.IO) {
         if (pages.isEmpty()) throw IllegalArgumentException("Load a PDF first.")
         if (legacyDoc) {
-            return@withContext buildLegacyDocHtml(pages, ocrEngine, includePageImages, onProgress)
+            return@withContext buildLegacyDocHtml(pages, ocrEngine, includePageImages, renderMaxEdge, onProgress)
         }
         val bodyXml = StringBuilder()
         val relsXml = StringBuilder()
@@ -197,7 +197,7 @@ object PdfConvertEngine {
         pages.forEachIndexed { idx, ref ->
             coroutineContext.ensureActive()
             withContext(Dispatchers.Main) { onProgress(idx + 1, pages.size, "Converting page ${idx + 1} of ${pages.size}...") }
-            val bmp = PdfSuiteProcessor.renderPage(ref, maxEdge = 1300, forPrint = true)
+            val bmp = PdfSuiteProcessor.renderPage(ref, maxEdge = renderMaxEdge.coerceIn(800, 1700), forPrint = true)
             try {
                 val ocr = runCatching { ocrEngine.recognize(bmp) }.getOrNull()
                 if (includePageImages) {

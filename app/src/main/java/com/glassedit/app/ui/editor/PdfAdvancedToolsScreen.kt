@@ -132,8 +132,7 @@ internal fun ColumnScope.PdfConvertToolScreen(
     outputProvider: OutputPathProvider,
     isBusy: Boolean,
     onBusyChange: (Boolean) -> Unit,
-    onToast: (String) -> Unit,
-) {
+    onToast: (String) -> Unit) {
     val palette = LocalGlassPalette.current
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -203,41 +202,36 @@ internal fun ColumnScope.PdfConvertToolScreen(
             .weight(1f)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
         ScrollablePillRow {
             PdfConvertMode.entries.forEach { m ->
-                GlassChip(
-                    selected = mode == m,
+                GlassChip(label = m.shortLabel, selected = mode == m,
                     onClick = {
                         if (mode != m) {
                             mode = m
                             statusMsg = ""
                             markdownPreview = ""
                         }
-                    },
-                ) {
-                    Text(
-                        m.shortLabel,
-                        fontSize = 12.sp,
-                        fontWeight = if (mode == m) FontWeight.SemiBold else FontWeight.Normal,
-                        color = palette.ink,
-                    )
-                }
+                    })
             }
         }
 
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Rounded.SwapHoriz, contentDescription = null, tint = palette.accent)
-                    Text(mode.label, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = palette.ink)
+                    Icon(Icons.Rounded.SwapHoriz, contentDescription = null, tint = palette.accentSky)
+                    Text(mode.label, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = palette.primaryInk)
                 }
-                Text(mode.description, fontSize = 12.sp, color = palette.inkMuted)
+                Text(mode.description, fontSize = 12.sp, color = palette.secondaryInk)
 
                 val isPdfInput = mode == PdfConvertMode.PDF_TO_WORD || mode == PdfConvertMode.PDF_TO_PPT || mode == PdfConvertMode.PDF_TO_MARKDOWN
-                GlassChip(
-                    selected = true,
+                GlassChip(label = when {
+                            sourceName.isNotBlank() && isPdfInput -> "Change PDF ($sourceName)"
+                            sourceName.isNotBlank() -> "Change File ($sourceName)"
+                            isPdfInput -> "Select PDF File"
+                            mode == PdfConvertMode.WORD_TO_PDF -> "Select DOC / DOCX File"
+                            else -> "Select PPT / PPTX File"
+                        }, selected = true,
                     onClick = {
                         if (isBusy) return@GlassChip
                         if (isPdfInput) {
@@ -247,92 +241,59 @@ internal fun ColumnScope.PdfConvertToolScreen(
                                 arrayOf(
                                     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                                     "application/msword",
-                                    "*/*",
-                                )
+                                    "*/*")
                             )
                         } else {
                             officePicker.launch(
                                 arrayOf(
                                     "application/vnd.openxmlformats-officedocument.presentationml.presentation",
                                     "application/vnd.ms-powerpoint",
-                                    "*/*",
-                                )
+                                    "*/*")
                             )
                         }
-                    },
-                ) {
-                    Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp), tint = palette.ink)
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        when {
-                            sourceName.isNotBlank() && isPdfInput -> "Change PDF ($sourceName)"
-                            sourceName.isNotBlank() -> "Change File ($sourceName)"
-                            isPdfInput -> "Select PDF File"
-                            mode == PdfConvertMode.WORD_TO_PDF -> "Select DOC / DOCX File"
-                            else -> "Select PPT / PPTX File"
-                        },
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = palette.ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                    })
             }
         }
 
         // Mode-specific options
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Conversion Options", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.ink)
+                Text("Conversion Options", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.primaryInk)
                 if (mode == PdfConvertMode.PDF_TO_WORD || mode == PdfConvertMode.PDF_TO_PPT || mode == PdfConvertMode.PDF_TO_MARKDOWN) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(1000 to "Fast", 1350 to "Balanced", 1700 to "High Quality").forEach { (edge, label) ->
-                            GlassChip(selected = renderMaxEdge == edge, onClick = { renderMaxEdge = edge }) {
-                                Text(label, fontSize = 11.sp, color = palette.ink)
-                            }
+                            GlassChip(label = label, selected = renderMaxEdge == edge, onClick = { renderMaxEdge = edge })
                         }
                     }
                 }
                 when (mode) {
                     PdfConvertMode.PDF_TO_WORD -> {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            GlassChip(selected = !legacyWordDoc, onClick = { legacyWordDoc = false }) {
-                                Text("DOCX (Recommended)", fontSize = 12.sp, color = palette.ink)
-                            }
-                            GlassChip(selected = legacyWordDoc, onClick = { legacyWordDoc = true }) {
-                                Text("DOC (Legacy)", fontSize = 12.sp, color = palette.ink)
-                            }
+                            GlassChip(label = "DOCX (Recommended)", selected = !legacyWordDoc, onClick = { legacyWordDoc = false })
+                            GlassChip(label = "DOC (Legacy)", selected = legacyWordDoc, onClick = { legacyWordDoc = true })
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text("Embed page visuals for layout fidelity", fontSize = 12.sp, color = palette.ink)
+                            horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Embed page visuals for layout fidelity", fontSize = 12.sp, color = palette.primaryInk)
                             Switch(checked = includePageImages, onCheckedChange = { includePageImages = it })
                         }
                         Text(
                             "Note: Runs 100% offline via bundled OCR. Complex multi-column designs may need light tweaks in Word.",
                             fontSize = 11.sp,
-                            color = palette.inkMuted,
-                        )
+                            color = palette.secondaryInk)
                     }
                     PdfConvertMode.PDF_TO_PPT -> {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            GlassChip(selected = !legacyPpt, onClick = { legacyPpt = false }) {
-                                Text("PPTX (Recommended)", fontSize = 12.sp, color = palette.ink)
-                            }
-                            GlassChip(selected = legacyPpt, onClick = { legacyPpt = true }) {
-                                Text("PPT (Legacy ext)", fontSize = 12.sp, color = palette.ink)
-                            }
+                            GlassChip(label = "PPTX (Recommended)", selected = !legacyPpt, onClick = { legacyPpt = false })
+                            GlassChip(label = "PPT (Legacy ext)", selected = legacyPpt, onClick = { legacyPpt = true })
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text("Add editable OCR text boxes on slides", fontSize = 12.sp, color = palette.ink)
+                            horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Add editable OCR text boxes on slides", fontSize = 12.sp, color = palette.primaryInk)
                             Switch(checked = addPptTextBoxes, onCheckedChange = { addPptTextBoxes = it })
                         }
                     }
@@ -340,30 +301,26 @@ internal fun ColumnScope.PdfConvertToolScreen(
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text("Include '## Page N' headers", fontSize = 12.sp, color = palette.ink)
+                            horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Include '## Page N' headers", fontSize = 12.sp, color = palette.primaryInk)
                             Switch(checked = mdPageHeaders, onCheckedChange = { mdPageHeaders = it })
                         }
                         Text(
                             "Automatically detects headings, bullet/numbered lists, tables, URLs & email links.",
                             fontSize = 11.sp,
-                            color = palette.inkMuted,
-                        )
+                            color = palette.secondaryInk)
                     }
                     PdfConvertMode.WORD_TO_PDF -> {
                         Text(
                             "DOCX files preserve headings, bold text, lists & tables cleanly on A4 pages. Legacy binary .doc extracts readable text runs.",
                             fontSize = 12.sp,
-                            color = palette.inkMuted,
-                        )
+                            color = palette.secondaryInk)
                     }
                     PdfConvertMode.PPT_TO_PDF -> {
                         Text(
                             "PPTX slides render as crisp 16:9 landscape PDF pages with titles, bullets & embedded slide images.",
                             fontSize = 12.sp,
-                            color = palette.inkMuted,
-                        )
+                            color = palette.secondaryInk)
                     }
                 }
             }
@@ -373,8 +330,8 @@ internal fun ColumnScope.PdfConvertToolScreen(
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (isBusy) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = palette.accent)
-                        Text(progressText.ifBlank { "Working..." }, fontSize = 12.sp, color = palette.ink)
+                        if (isBusy) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = palette.accentSky)
+                        Text(progressText.ifBlank { "Working..." }, fontSize = 12.sp, color = palette.primaryInk)
                     }
                     if (progressFraction > 0f && progressFraction < 1f) {
                         LinearProgressIndicator(progress = { progressFraction }, modifier = Modifier.fillMaxWidth())
@@ -384,7 +341,7 @@ internal fun ColumnScope.PdfConvertToolScreen(
         }
 
         if (statusMsg.isNotBlank()) {
-            Text(statusMsg, fontSize = 12.sp, color = palette.accent, modifier = Modifier.padding(horizontal = 4.dp))
+            Text(statusMsg, fontSize = 12.sp, color = palette.accentSky, modifier = Modifier.padding(horizontal = 4.dp))
         }
 
         // Convert & Save Action Button
@@ -392,8 +349,7 @@ internal fun ColumnScope.PdfConvertToolScreen(
             PdfConvertMode.PDF_TO_WORD, PdfConvertMode.PDF_TO_PPT, PdfConvertMode.PDF_TO_MARKDOWN -> pdfPages.isNotEmpty()
             PdfConvertMode.WORD_TO_PDF, PdfConvertMode.PPT_TO_PDF -> sourceUri != null
         }
-        GlassChip(
-            selected = canRun,
+        GlassChip(label = if (isBusy) "Converting..." else "Convert & Save", selected = canRun,
             onClick = {
                 if (!canRun) {
                     onToast("Please select a file first")
@@ -413,8 +369,7 @@ internal fun ColumnScope.PdfConvertToolScreen(
                                     ocrEngine = ocrEngine,
                                     legacyDoc = legacyWordDoc,
                                     includePageImages = includePageImages,
-                                    renderMaxEdge = renderMaxEdge,
-                                ) { cur, total, msg ->
+                                    renderMaxEdge = renderMaxEdge) { cur, total, msg ->
                                     progressFraction = cur.toFloat() / total.coerceAtLeast(1)
                                     progressText = msg
                                 }
@@ -435,8 +390,7 @@ internal fun ColumnScope.PdfConvertToolScreen(
                                     pages = pdfPages,
                                     ocrEngine = ocrEngine,
                                     addEditableTextBoxes = addPptTextBoxes,
-                                    renderMaxEdge = renderMaxEdge,
-                                ) { cur, total, msg ->
+                                    renderMaxEdge = renderMaxEdge) { cur, total, msg ->
                                     progressFraction = cur.toFloat() / total.coerceAtLeast(1)
                                     progressText = msg
                                 }
@@ -457,8 +411,7 @@ internal fun ColumnScope.PdfConvertToolScreen(
                                     pages = pdfPages,
                                     ocrEngine = ocrEngine,
                                     includePageHeaders = mdPageHeaders,
-                                    renderMaxEdge = renderMaxEdge,
-                                ) { cur, total, msg ->
+                                    renderMaxEdge = renderMaxEdge) { cur, total, msg ->
                                     progressFraction = cur.toFloat() / total.coerceAtLeast(1)
                                     progressText = msg
                                 }
@@ -511,17 +464,7 @@ internal fun ColumnScope.PdfConvertToolScreen(
                     }
                 }
             },
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp), tint = palette.ink)
-            Spacer(Modifier.width(8.dp))
-            Text(
-                if (isBusy) "Converting..." else "Convert & Save",
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = palette.ink,
-            )
-        }
+            modifier = Modifier.fillMaxWidth())
 
         if (markdownPreview.isNotBlank()) {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
@@ -529,28 +472,20 @@ internal fun ColumnScope.PdfConvertToolScreen(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text("Markdown Preview", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.ink)
-                        GlassChip(
-                            selected = false,
+                        horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Markdown Preview", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.primaryInk)
+                        GlassChip(label = "Copy", selected = false,
                             onClick = {
                                 val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                 cm?.setPrimaryClip(ClipData.newPlainText("Markdown", markdownPreview))
                                 onToast("Markdown copied to clipboard")
-                            },
-                        ) {
-                            Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp), tint = palette.ink)
-                            Spacer(Modifier.width(4.dp))
-                            Text("Copy", fontSize = 11.sp, color = palette.ink)
-                        }
+                            })
                     }
                     Text(
                         markdownPreview.take(4000),
                         fontSize = 11.sp,
                         fontFamily = FontFamily.Monospace,
-                        color = palette.ink,
-                    )
+                        color = palette.primaryInk)
                 }
             }
         }
@@ -567,8 +502,7 @@ internal fun ColumnScope.PdfProtectToolScreen(
     outputProvider: OutputPathProvider,
     isBusy: Boolean,
     onBusyChange: (Boolean) -> Unit,
-    onToast: (String) -> Unit,
-) {
+    onToast: (String) -> Unit) {
     val palette = LocalGlassPalette.current
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -624,40 +558,25 @@ internal fun ColumnScope.PdfProtectToolScreen(
             .weight(1f)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Rounded.Lock, contentDescription = null, tint = palette.accent)
-                    Text("Protect & Encrypt PDF", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = palette.ink)
+                    Icon(Icons.Rounded.Lock, contentDescription = null, tint = palette.accentSky)
+                    Text("Protect & Encrypt PDF", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = palette.primaryInk)
                 }
                 Text(
                     "Locks your PDF with standard 128-bit RC4 encryption (/Filter /Standard /V 2 /R 3). Completely offline.",
                     fontSize = 12.sp,
-                    color = palette.inkMuted,
-                )
-                GlassChip(
-                    selected = true,
-                    onClick = { if (!isBusy) pdfPicker.launch(arrayOf("application/pdf")) },
-                ) {
-                    Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp), tint = palette.ink)
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        if (sourceName.isBlank()) "Select PDF to Protect" else "Change PDF ($sourceName)",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = palette.ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                    color = palette.secondaryInk)
+                GlassChip(label = if (sourceName.isBlank()) "Select PDF to Protect" else "Change PDF ($sourceName)", selected = true,
+                    onClick = { if (!isBusy) pdfPicker.launch(arrayOf("application/pdf")) })
             }
         }
 
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Set Password", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.ink)
+                Text("Set Password", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.primaryInk)
                 OutlinedTextField(
                     value = password,
                     onValueChange = { password = it },
@@ -668,12 +587,10 @@ internal fun ColumnScope.PdfProtectToolScreen(
                         IconButton(onClick = { showPassword = !showPassword }) {
                             Icon(
                                 if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                contentDescription = "Toggle password visibility",
-                            )
+                                contentDescription = "Toggle password visibility")
                         }
                     },
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                    modifier = Modifier.fillMaxWidth())
                 if (strength.second.isNotBlank()) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         LinearProgressIndicator(
@@ -683,9 +600,8 @@ internal fun ColumnScope.PdfProtectToolScreen(
                                 "Strong" -> Color(0xFF16A34A)
                                 "Fair" -> Color(0xFFF59E0B)
                                 else -> Color(0xFFDC2626)
-                            },
-                        )
-                        Text(strength.second, fontSize = 11.sp, color = palette.inkMuted)
+                            })
+                        Text(strength.second, fontSize = 11.sp, color = palette.secondaryInk)
                     }
                 }
                 OutlinedTextField(
@@ -695,8 +611,7 @@ internal fun ColumnScope.PdfProtectToolScreen(
                     singleLine = true,
                     isError = confirmPassword.isNotEmpty() && confirmPassword != password,
                     visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                    modifier = Modifier.fillMaxWidth())
                 if (confirmPassword.isNotEmpty() && confirmPassword != password) {
                     Text("Passwords do not match", fontSize = 11.sp, color = Color(0xFFDC2626))
                 }
@@ -705,32 +620,31 @@ internal fun ColumnScope.PdfProtectToolScreen(
 
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Permissions", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.ink)
+                Text("Permissions", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.primaryInk)
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                    Text("Allow printing", fontSize = 12.sp, color = palette.ink)
+                    Text("Allow printing", fontSize = 12.sp, color = palette.primaryInk)
                     Switch(checked = allowPrinting, onCheckedChange = { allowPrinting = it })
                 }
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                    Text("Allow copying text & images", fontSize = 12.sp, color = palette.ink)
+                    Text("Allow copying text & images", fontSize = 12.sp, color = palette.primaryInk)
                     Switch(checked = allowCopying, onCheckedChange = { allowCopying = it })
                 }
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                    Text("Allow modifying & annotations", fontSize = 12.sp, color = palette.ink)
+                    Text("Allow modifying & annotations", fontSize = 12.sp, color = palette.primaryInk)
                     Switch(checked = allowModifying, onCheckedChange = { allowModifying = it })
                 }
             }
         }
 
         if (progressText.isNotBlank()) {
-            Text(progressText, fontSize = 12.sp, color = palette.inkMuted)
+            Text(progressText, fontSize = 12.sp, color = palette.secondaryInk)
         }
         if (statusMsg.isNotBlank()) {
-            Text(statusMsg, fontSize = 12.sp, color = palette.accent)
+            Text(statusMsg, fontSize = 12.sp, color = palette.accentSky)
         }
 
         val ready = !isBusy && pdfPages.isNotEmpty() && password.isNotEmpty() && password == confirmPassword
-        GlassChip(
-            selected = ready,
+        GlassChip(label = if (isBusy) "Encrypting..." else "Encrypt & Save Protected PDF", selected = ready,
             onClick = {
                 if (!ready) {
                     when {
@@ -750,9 +664,7 @@ internal fun ColumnScope.PdfProtectToolScreen(
                                 userPassword = password,
                                 allowPrinting = allowPrinting,
                                 allowCopying = allowCopying,
-                                allowModifying = allowModifying,
-                            ),
-                        ) { cur, total ->
+                                allowModifying = allowModifying)) { cur, total ->
                             progressText = "Encrypting page $cur of $total..."
                         }
                         val outName = "${baseNameWithoutExt(sourceName)}_protected.pdf"
@@ -774,17 +686,7 @@ internal fun ColumnScope.PdfProtectToolScreen(
                     }
                 }
             },
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(16.dp), tint = palette.ink)
-            Spacer(Modifier.width(8.dp))
-            Text(
-                if (isBusy) "Encrypting..." else "Encrypt & Save Protected PDF",
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = palette.ink,
-            )
-        }
+            modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(16.dp))
     }
 }
@@ -798,8 +700,7 @@ internal fun ColumnScope.PdfFormsToolScreen(
     outputProvider: OutputPathProvider,
     isBusy: Boolean,
     onBusyChange: (Boolean) -> Unit,
-    onToast: (String) -> Unit,
-) {
+    onToast: (String) -> Unit) {
     val palette = LocalGlassPalette.current
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -878,8 +779,7 @@ internal fun ColumnScope.PdfFormsToolScreen(
             label = "${type.shortLabel} ${fields.size + 1}",
             normRect = rect,
             options = opts,
-            selectedOption = opts.firstOrNull().orEmpty(),
-        )
+            selectedOption = opts.firstOrNull().orEmpty())
         fields.add(f)
         selectedFieldId = f.id
         optionsDraft = opts.joinToString(", ")
@@ -897,8 +797,7 @@ internal fun ColumnScope.PdfFormsToolScreen(
                 }
                 signingFieldId = null
                 onToast("Signature attached")
-            },
-        )
+            })
     }
 
     val pageFields = fields.filter { it.pageIndex == activePageIdx }
@@ -914,26 +813,17 @@ internal fun ColumnScope.PdfFormsToolScreen(
             .weight(1f)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
         // Top loader + auto-detect bar
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    GlassChip(
-                        selected = true,
-                        onClick = { if (!isBusy) pdfPicker.launch(arrayOf("application/pdf")) },
-                    ) {
-                        Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp), tint = palette.ink)
-                        Spacer(Modifier.width(4.dp))
-                        Text(if (sourceName.isBlank()) "Open PDF" else "Change", fontSize = 12.sp, color = palette.ink)
-                    }
-                    GlassChip(
-                        selected = pdfPages.isNotEmpty() && !isBusy,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    GlassChip(label = if (sourceName.isBlank()) "Open PDF" else "Change", selected = true,
+                        onClick = { if (!isBusy) pdfPicker.launch(arrayOf("application/pdf")) })
+                    GlassChip(label = "Auto-Detect", selected = pdfPages.isNotEmpty() && !isBusy,
                         onClick = {
                             val bmp = pageBitmap
                             if (bmp == null) {
@@ -957,22 +847,13 @@ internal fun ColumnScope.PdfFormsToolScreen(
                                     onBusyChange(false)
                                 }
                             }
-                        },
-                    ) {
-                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(15.dp), tint = palette.ink)
-                        Spacer(Modifier.width(4.dp))
-                        Text("Auto-Detect", fontSize = 12.sp, color = palette.ink)
-                    }
+                        })
                 }
 
                 // Add field palette
                 ScrollablePillRow {
                     FormFieldType.entries.forEach { ft ->
-                        GlassChip(selected = false, onClick = { addManualField(ft) }) {
-                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(14.dp), tint = palette.ink)
-                            Spacer(Modifier.width(3.dp))
-                            Text(ft.shortLabel, fontSize = 11.sp, color = palette.ink)
-                        }
+                        GlassChip(label = ft.shortLabel, selected = false, onClick = { addManualField(ft) })
                     }
                 }
 
@@ -980,15 +861,10 @@ internal fun ColumnScope.PdfFormsToolScreen(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        GlassChip(selected = false, onClick = { if (activePageIdx > 0) activePageIdx-- }) {
-                            Text("Prev", fontSize = 11.sp, color = palette.ink)
-                        }
-                        Text("Page ${activePageIdx + 1} / ${pdfPages.size}", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = palette.ink)
-                        GlassChip(selected = false, onClick = { if (activePageIdx < pdfPages.lastIndex) activePageIdx++ }) {
-                            Text("Next", fontSize = 11.sp, color = palette.ink)
-                        }
+                        horizontalArrangement = Arrangement.SpaceBetween) {
+                        GlassChip(label = "Prev", selected = false, onClick = { if (activePageIdx > 0) activePageIdx-- })
+                        Text("Page ${activePageIdx + 1} / ${pdfPages.size}", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = palette.primaryInk)
+                        GlassChip(label = "Next", selected = false, onClick = { if (activePageIdx < pdfPages.lastIndex) activePageIdx++ })
                     }
                 }
             }
@@ -1003,15 +879,13 @@ internal fun ColumnScope.PdfFormsToolScreen(
                     .fillMaxWidth()
                     .aspectRatio(ratio)
                     .clip(RoundedCornerShape(10.dp))
-                    .border(1.dp, palette.ink.copy(alpha = 0.2f), RoundedCornerShape(10.dp))
-                    .background(Color.White),
-            ) {
+                    .border(1.dp, palette.primaryInk.copy(alpha = 0.2f), RoundedCornerShape(10.dp))
+                    .background(Color.White)) {
                 Image(
                     bitmap = bmp.asImageBitmap(),
                     contentDescription = "Form page",
                     contentScale = ContentScale.FillBounds,
-                    modifier = Modifier.fillMaxSize(),
-                )
+                    modifier = Modifier.fillMaxSize())
                 Canvas(
                     modifier = Modifier
                         .fillMaxSize()
@@ -1040,8 +914,7 @@ internal fun ColumnScope.PdfFormsToolScreen(
                                 val nt = (f.normRect.top + dy).coerceIn(0f, 1f - fh)
                                 fields[idx] = f.copy(normRect = RectF(nl, nt, nl + fw, nt + fh))
                             }
-                        },
-                ) {
+                        }) {
                     pageFields.forEach { f ->
                         val isSel = f.id == selectedFieldId
                         val strokeColor = when (f.type) {
@@ -1059,22 +932,19 @@ internal fun ColumnScope.PdfFormsToolScreen(
                         drawRect(
                             color = strokeColor.copy(alpha = if (isSel) 0.28f else 0.14f),
                             topLeft = Offset(left, top),
-                            size = Size(w, h),
-                        )
+                            size = Size(w, h))
                         drawRect(
                             color = strokeColor,
                             topLeft = Offset(left, top),
                             size = Size(w, h),
-                            style = Stroke(width = if (isSel) 4f else 2f),
-                        )
+                            style = Stroke(width = if (isSel) 4f else 2f))
                     }
                 }
             }
             Text(
                 "Tap any field box to select, drag to reposition. Fill values below.",
                 fontSize = 11.sp,
-                color = palette.inkMuted,
-            )
+                color = palette.secondaryInk)
         }
 
         // Selected field inspector
@@ -1086,15 +956,13 @@ internal fun ColumnScope.PdfFormsToolScreen(
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("Edit: ${selectedField.type.label}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.ink)
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text("Edit: ${selectedField.type.label}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.primaryInk)
                             IconButton(
                                 onClick = {
                                     fields.removeAt(idx)
                                     selectedFieldId = null
-                                },
-                            ) {
+                                }) {
                                 Icon(Icons.Rounded.Delete, contentDescription = "Delete field", tint = Color(0xFFDC2626))
                             }
                         }
@@ -1103,8 +971,7 @@ internal fun ColumnScope.PdfFormsToolScreen(
                             onValueChange = { fields[idx] = fields[idx].copy(label = it) },
                             label = { Text("Field Label") },
                             singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                            modifier = Modifier.fillMaxWidth())
                         if (selectedField.type == FormFieldType.MULTIPLE_CHOICE || selectedField.type == FormFieldType.LIST) {
                             OutlinedTextField(
                                 value = optionsDraft,
@@ -1113,15 +980,13 @@ internal fun ColumnScope.PdfFormsToolScreen(
                                     val opts = it.split(',').map { s -> s.trim() }.filter { s -> s.isNotEmpty() }
                                     fields[idx] = fields[idx].copy(
                                         options = opts,
-                                        selectedOption = if (fields[idx].selectedOption in opts) fields[idx].selectedOption else opts.firstOrNull().orEmpty(),
-                                    )
+                                        selectedOption = if (fields[idx].selectedOption in opts) fields[idx].selectedOption else opts.firstOrNull().orEmpty())
                                 },
                                 label = { Text("Options (comma-separated)") },
                                 singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
+                                modifier = Modifier.fillMaxWidth())
                         }
-                        Text("Width", fontSize = 11.sp, color = palette.inkMuted)
+                        Text("Width", fontSize = 11.sp, color = palette.secondaryInk)
                         Slider(
                             value = selectedField.normRect.width().coerceIn(0.03f, 0.90f),
                             onValueChange = { nw ->
@@ -1129,9 +994,8 @@ internal fun ColumnScope.PdfFormsToolScreen(
                                 val right = (r.left + nw).coerceAtMost(0.98f)
                                 fields[idx] = fields[idx].copy(normRect = RectF(r.left, r.top, right, r.bottom))
                             },
-                            valueRange = 0.03f..0.85f,
-                        )
-                        Text("Height", fontSize = 11.sp, color = palette.inkMuted)
+                            valueRange = 0.03f..0.85f)
+                        Text("Height", fontSize = 11.sp, color = palette.secondaryInk)
                         Slider(
                             value = selectedField.normRect.height().coerceIn(0.02f, 0.30f),
                             onValueChange = { nh ->
@@ -1139,8 +1003,7 @@ internal fun ColumnScope.PdfFormsToolScreen(
                                 val bot = (r.top + nh).coerceAtMost(0.98f)
                                 fields[idx] = fields[idx].copy(normRect = RectF(r.left, r.top, r.right, bot))
                             },
-                            valueRange = 0.02f..0.28f,
-                        )
+                            valueRange = 0.02f..0.28f)
                     }
                 }
             }
@@ -1150,7 +1013,7 @@ internal fun ColumnScope.PdfFormsToolScreen(
         if (fields.isNotEmpty()) {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Fill Form Fields (${fields.size})", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.ink)
+                    Text("Fill Form Fields (${fields.size})", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.primaryInk)
                     fields.forEachIndexed { idx, f ->
                         when (f.type) {
                             FormFieldType.TEXT -> {
@@ -1159,8 +1022,7 @@ internal fun ColumnScope.PdfFormsToolScreen(
                                     onValueChange = { fields[idx] = f.copy(value = it) },
                                     label = { Text("${f.label} (P${f.pageIndex + 1})") },
                                     singleLine = true,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
+                                    modifier = Modifier.fillMaxWidth())
                             }
                             FormFieldType.DATE -> {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1169,30 +1031,20 @@ internal fun ColumnScope.PdfFormsToolScreen(
                                         onValueChange = { fields[idx] = f.copy(value = it) },
                                         label = { Text("${f.label} (P${f.pageIndex + 1})") },
                                         singleLine = true,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    GlassChip(selected = false, onClick = {
+                                        modifier = Modifier.weight(1f))
+                                    GlassChip(label = "Today", selected = false, onClick = {
                                         val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
                                         fields[idx] = f.copy(value = today)
-                                    }) {
-                                        Icon(Icons.Rounded.Today, contentDescription = null, modifier = Modifier.size(14.dp), tint = palette.ink)
-                                        Spacer(Modifier.width(3.dp))
-                                        Text("Today", fontSize = 11.sp, color = palette.ink)
-                                    }
+                                    })
                                 }
                             }
                             FormFieldType.SIGNATURE -> {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Text("${f.label}: ${if (signatures.containsKey(f.id)) "Signed ✓" else "Not signed"}", fontSize = 12.sp, color = palette.ink)
-                                    GlassChip(selected = !signatures.containsKey(f.id), onClick = { signingFieldId = f.id }) {
-                                        Icon(Icons.Rounded.Draw, contentDescription = null, modifier = Modifier.size(14.dp), tint = palette.ink)
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(if (signatures.containsKey(f.id)) "Re-sign" else "Draw", fontSize = 11.sp, color = palette.ink)
-                                    }
+                                    horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("${f.label}: ${if (signatures.containsKey(f.id)) "Signed ✓" else "Not signed"}", fontSize = 12.sp, color = palette.primaryInk)
+                                    GlassChip(label = if (signatures.containsKey(f.id)) "Re-sign" else "Draw", selected = !signatures.containsKey(f.id), onClick = { signingFieldId = f.id })
                                 }
                             }
                             FormFieldType.CHECKBOX -> {
@@ -1200,24 +1052,19 @@ internal fun ColumnScope.PdfFormsToolScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clickable { fields[idx] = f.copy(checked = !f.checked) },
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
+                                    verticalAlignment = Alignment.CenterVertically) {
                                     Checkbox(checked = f.checked, onCheckedChange = { fields[idx] = f.copy(checked = it) })
-                                    Text("${f.label} (P${f.pageIndex + 1})", fontSize = 13.sp, color = palette.ink)
+                                    Text("${f.label} (P${f.pageIndex + 1})", fontSize = 13.sp, color = palette.primaryInk)
                                 }
                             }
                             FormFieldType.MULTIPLE_CHOICE, FormFieldType.LIST -> {
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text("${f.label} (P${f.pageIndex + 1})", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = palette.ink)
+                                    Text("${f.label} (P${f.pageIndex + 1})", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = palette.primaryInk)
                                     ScrollablePillRow {
                                         val opts = if (f.options.isNotEmpty()) f.options else listOf("Option 1", "Option 2")
                                         opts.forEach { opt ->
-                                            GlassChip(
-                                                selected = f.selectedOption == opt,
-                                                onClick = { fields[idx] = f.copy(selectedOption = opt) },
-                                            ) {
-                                                Text(opt, fontSize = 11.sp, color = palette.ink)
-                                            }
+                                            GlassChip(label = opt, selected = f.selectedOption == opt,
+                                                onClick = { fields[idx] = f.copy(selectedOption = opt) })
                                         }
                                     }
                                 }
@@ -1229,14 +1076,13 @@ internal fun ColumnScope.PdfFormsToolScreen(
         }
 
         if (statusMsg.isNotBlank()) {
-            Text(statusMsg, fontSize = 12.sp, color = palette.accent)
+            Text(statusMsg, fontSize = 12.sp, color = palette.accentSky)
         }
 
         // Export Buttons
         val canExport = !isBusy && pdfPages.isNotEmpty()
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GlassChip(
-                selected = canExport,
+            GlassChip(label = "Save Fillable", selected = canExport,
                 onClick = {
                     if (!canExport) {
                         onToast("Load a PDF first")
@@ -1263,14 +1109,8 @@ internal fun ColumnScope.PdfFormsToolScreen(
                         }
                     }
                 },
-                modifier = Modifier.weight(1f),
-            ) {
-                Icon(Icons.Rounded.CheckBox, contentDescription = null, modifier = Modifier.size(15.dp), tint = palette.ink)
-                Spacer(Modifier.width(4.dp))
-                Text("Save Fillable", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.ink)
-            }
-            GlassChip(
-                selected = false,
+                modifier = Modifier.weight(1f))
+            GlassChip(label = "Save Flattened", selected = false,
                 onClick = {
                     if (!canExport) {
                         onToast("Load a PDF first")
@@ -1297,12 +1137,7 @@ internal fun ColumnScope.PdfFormsToolScreen(
                         }
                     }
                 },
-                modifier = Modifier.weight(1f),
-            ) {
-                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(15.dp), tint = palette.ink)
-                Spacer(Modifier.width(4.dp))
-                Text("Save Flattened", fontSize = 12.sp, color = palette.ink)
-            }
+                modifier = Modifier.weight(1f))
         }
         Spacer(Modifier.height(16.dp))
     }
