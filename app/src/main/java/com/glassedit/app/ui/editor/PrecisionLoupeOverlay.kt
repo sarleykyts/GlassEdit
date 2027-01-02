@@ -19,6 +19,10 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
@@ -40,6 +44,7 @@ fun PrecisionLoupeOverlay(
     focusYNorm: Float,
     visible: Boolean,
     magnification: Float = 2.8f,
+    overlayPointsNorm: List<Pair<Float, Float>> = emptyList(),
     modifier: Modifier = Modifier,
 ) {
     if (!visible || bitmap == null || bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) return
@@ -74,6 +79,21 @@ fun PrecisionLoupeOverlay(
                     dstSize = IntSize(size.width.roundToInt().coerceAtLeast(1), size.height.roundToInt().coerceAtLeast(1)),
                     filterQuality = FilterQuality.Low,
                 )
+                if (overlayPointsNorm.size >= 2) {
+                    val path = Path()
+                    val dw = size.width / sw.toFloat().coerceAtLeast(1f)
+                    val dh = size.height / sh.toFloat().coerceAtLeast(1f)
+                    overlayPointsNorm.forEachIndexed { i, (nx, ny) ->
+                        val px = (nx * img.width - sx) * dw
+                        val py = (ny * img.height - sy) * dh
+                        if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+                    }
+                    drawPath(
+                        path = path,
+                        color = Color(0xFF38BDF8),
+                        style = Stroke(width = 3.2f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    )
+                }
                 val midX = size.width * 0.5f
                 val midY = size.height * 0.5f
                 drawCircle(Color.Black.copy(alpha = 0.45f), radius = 16f, center = Offset(midX, midY), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3f))

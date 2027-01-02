@@ -36,6 +36,7 @@ class MainActivity : ComponentActivity() {
 
     private var pendingToolId = mutableStateOf<String?>(null)
     private var pendingSharedUris = mutableStateOf<List<Uri>>(emptyList())
+    private var pendingPdfUri = mutableStateOf<Uri?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -76,9 +77,11 @@ class MainActivity : ComponentActivity() {
                     },
                     initialToolId = pendingToolId.value,
                     sharedImageUris = pendingSharedUris.value,
+                    sharedPdfUri = pendingPdfUri.value,
                     onConsumeLaunchIntent = {
                         pendingToolId.value = null
                         pendingSharedUris.value = emptyList()
+                        pendingPdfUri.value = null
                     },
                 )
             }
@@ -98,6 +101,17 @@ class MainActivity : ComponentActivity() {
             pendingToolId.value = shortcut
         }
         when (intent.action) {
+            Intent.ACTION_VIEW -> {
+                val uri = intent.data
+                val type = intent.type
+                val isPdf = type == "application/pdf" ||
+                    (uri != null && uri.toString().lowercase().endsWith(".pdf")) ||
+                    (uri != null && uri.scheme == ContentResolver.SCHEME_CONTENT && runCatching { contentResolver.getType(uri) }.getOrNull() == "application/pdf")
+                if (uri != null && uri.scheme == ContentResolver.SCHEME_CONTENT && isPdf) {
+                    pendingPdfUri.value = uri
+                    pendingToolId.value = "pdf_viewer"
+                }
+            }
             Intent.ACTION_SEND -> {
                 val uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
@@ -106,7 +120,13 @@ class MainActivity : ComponentActivity() {
                     intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
                 }
                 if (uri != null && uri.scheme == ContentResolver.SCHEME_CONTENT) {
-                    pendingSharedUris.value = listOf(uri)
+                    val mime = intent.type ?: runCatching { contentResolver.getType(uri) }.getOrNull()
+                    if (mime == "application/pdf" || uri.toString().lowercase().endsWith(".pdf")) {
+                        pendingPdfUri.value = uri
+                        pendingToolId.value = "pdf_viewer"
+                    } else {
+                        pendingSharedUris.value = listOf(uri)
+                    }
                 }
             }
             Intent.ACTION_SEND_MULTIPLE -> {

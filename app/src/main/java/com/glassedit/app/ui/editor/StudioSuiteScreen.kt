@@ -3,7 +3,12 @@ package com.glassedit.app.ui.editor
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
+import android.graphics.Paint
 import android.graphics.PointF
+import android.graphics.pdf.PdfDocument
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.runtime.mutableStateMapOf
+import java.io.ByteArrayOutputStream
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -133,9 +138,11 @@ internal fun ColumnScope.StudioSuiteWorkspace(
     var previewPan by remember(toolId) { mutableStateOf(Offset.Zero) }
     val multiUris = remember(toolId) { mutableStateListOf<Uri>() }
     val multiBmps = remember(toolId) { mutableStateListOf<Bitmap>() }
+    val contactLabels = remember(toolId) { mutableStateMapOf<Int, String>() }
     DisposableEffect(toolId) {
         onDispose {
             multiBmps.clear()
+            contactLabels.clear()
         }
     }
 
@@ -236,6 +243,21 @@ internal fun ColumnScope.StudioSuiteWorkspace(
     LaunchedEffect(toolId, barcodeText) {
         if (toolId == "barcode_qr") {
             resultBmp = PrintAndUtilityProcessors.generateCode39Barcode(barcodeText)
+        }
+    }
+
+    LaunchedEffect(toolId, sourceBitmap, photocopyMode, photocopyBias) {
+        if (toolId == "photocopier" && sourceBitmap != null) {
+            delay(50L)
+            try {
+                resultBmp = PhotocopierScannerProcessor.scanAndEnhance(
+                    source = sourceBitmap,
+                    cornersNorm = listOf(PointF(0f, 0f), PointF(1f, 0f), PointF(1f, 1f), PointF(0f, 1f)),
+                    mode = photocopyMode,
+                    thresholdBias = photocopyBias,
+                )
+            } catch (e: CancellationException) { throw e }
+            catch (_: Throwable) { }
         }
     }
 
@@ -557,10 +579,48 @@ internal fun ColumnScope.StudioSuiteWorkspace(
                             }
                         }
                         Spacer(Modifier.height(8.dp))
-                        GlassPill("Save Clean Copy (Strip All Metadata)", accented = true, enabled = sourceBitmap != null && !isBusy, onClick = {
-                            val bmp = sourceBitmap ?: return@GlassPill
-                            scope.launch { onBusyChange(true); try { saveBitmapPng(bmp, "Croply_CleanNoExif") } catch (e: CancellationException) { throw e } catch (t: Throwable) { onToast("Error: ${t.message ?: "Failed"}") } finally { onBusyChange(false) } }
-                        })
+                        ScrollablePillRow {
+                            GlassPill("Save Clean Copy (Strip Metadata)", accented = true, enabled = sourceBitmap != null && !isBusy, onClick = {
+                                val bmp = sourceBitmap ?: return@GlassPill
+                                scope.launch { onBusyChange(true); try { saveBitmapPng(bmp, "Croply_CleanNoExif") } catch (e: CancellationException) { throw e } catch (t: Throwable) { onToast("Error: ${t.message ?: "Failed"}") } finally { onBusyChange(false) } }
+                            })
+                            GlassPill("Save EXIF as PDF", accented = false, enabled = !isBusy, onClick = {
+                                scope.launch {
+                                    onBusyChange(true)
+                                    try {
+                                        val pdfBytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                            val pdf = PdfDocument()
+                                            try {
+                                                val page = pdf.startPage(PdfDocument.PageInfo.Builder(595, 842, 1).create())
+                                                val c = page.canvas
+                                                c.drawColor(AndroidColor.WHITE)
+                                                val titleP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.BLACK; textSize = 18f; isFakeBoldText = true }
+                                                val rowP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.DKGRAY; textSize = 11f }
+                                                val warnP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.rgb(210, 38, 38); textSize = 11f; isFakeBoldText = true }
+                                                var y = 48f
+                                                c.drawText("Croply — EXIF Metadata Report", 36f, y, titleP)
+                                                y += 28f
+                                                exifFields.take(40).forEach { f ->
+                                                    if (y > 810f) return@forEach
+                                                    c.drawText("${f.tag}: ${f.value}", 36f, y, if (f.isSensitive) warnP else rowP)
+                                                    y += 18f
+                                                }
+                                                pdf.finishPage(page)
+                                                val out = ByteArrayOutputStream()
+                                                pdf.writeTo(out)
+                                                out.toByteArray()
+                                            } finally {
+                                                pdf.close()
+                                            }
+                                        }
+                                        val res = outputProvider.writeBytes(resolvedFileName("Croply_EXIF_Report", "pdf"), "application/pdf", pdfBytes)
+                                        onToast(if (res is SaveResult.Success) "Saved ${res.finalFileName}" else "EXIF PDF export failed")
+                                    } catch (e: CancellationException) { throw e }
+                                    catch (t: Throwable) { onToast("Error: ${t.message ?: "Failed"}") }
+                                    finally { onBusyChange(false) }
+                                }
+                            })
+                        }
                     }
                 }
             }
@@ -831,6 +891,38 @@ internal fun ColumnScope.StudioSuiteWorkspace(
                                 fontSize = 11.sp,
                                 color = palette.secondaryInk,
                             )
+                            Spacer(Modifier.height(8.dp))
+                            val targetRatio = (cw.toFloat() / ch.toFloat()).coerceIn(0.35f, 3.0f)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(140.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color.Black.copy(alpha = 0.25f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Image(
+                                    bitmap = remember(bmp) { bmp.asImageBitmap() },
+                                    contentDescription = "Custom pixel size preview",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .padding(8.dp)
+                                        .aspectRatio(targetRatio)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .border(1.5.dp, palette.accentSky, RoundedCornerShape(6.dp)),
+                                )
+                                Text(
+                                    text = "${cw}×${ch} px",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(10.dp)
+                                        .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
                         }
                         Spacer(Modifier.height(6.dp))
                         GlassPill(
@@ -905,12 +997,13 @@ internal fun ColumnScope.StudioSuiteWorkspace(
                                                 .clip(RoundedCornerShape(8.dp))
                                                 .border(1.dp, palette.edgeHighlight, RoundedCornerShape(8.dp)),
                                         )
-                                        Text(
-                                            text = multiUris.getOrNull(idx)?.let { resolveName(context, it) }?.take(10) ?: "#${idx + 1}",
-                                            fontSize = 9.sp,
-                                            color = palette.secondaryInk,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
+                                        val defaultNm = multiUris.getOrNull(idx)?.let { resolveName(context, it).substringBeforeLast('.') } ?: "Image_${idx + 1}"
+                                        OutlinedTextField(
+                                            value = contactLabels[idx] ?: defaultNm,
+                                            onValueChange = { contactLabels[idx] = it.take(28) },
+                                            singleLine = true,
+                                            modifier = Modifier.width(86.dp).padding(top = 3.dp),
+                                            textStyle = androidx.compose.ui.text.TextStyle(fontSize = 10.sp, color = palette.primaryInk),
                                         )
                                     }
                                 }
@@ -926,7 +1019,7 @@ internal fun ColumnScope.StudioSuiteWorkspace(
                                 onBusyChange(true)
                                 try {
                                     val pairs = multiBmps.mapIndexed { i, b ->
-                                        val nm = multiUris.getOrNull(i)?.let { resolveName(context, it) } ?: "Image_${i + 1}"
+                                        val nm = (contactLabels[i]?.trim().takeIf { !it.isNullOrEmpty() }) ?: multiUris.getOrNull(i)?.let { resolveName(context, it) } ?: "Image_${i + 1}"
                                         nm to b
                                     }
                                     val pdf = PrintAndUtilityProcessors.generateContactSheetPdf(pairs, cols = 3)

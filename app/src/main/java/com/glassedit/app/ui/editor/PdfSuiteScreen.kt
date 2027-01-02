@@ -12,7 +12,6 @@ import android.graphics.RectF
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -27,7 +26,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -39,10 +37,18 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -60,10 +66,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -72,29 +80,27 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.glassedit.app.data.imageio.ImageIO
 import com.glassedit.app.processing.ai.OcrEngine
 import com.glassedit.app.processing.utility.PdfCompressLevel
 import com.glassedit.app.processing.utility.PdfCropMargins
 import com.glassedit.app.processing.utility.PdfNumberPosition
 import com.glassedit.app.processing.utility.PdfPageNumberConfig
 import com.glassedit.app.processing.utility.PdfPageRef
-import com.glassedit.app.processing.utility.PdfPageSizePreset
 import com.glassedit.app.processing.utility.PdfSuiteProcessor
 import com.glassedit.app.processing.utility.PdfToolkitProcessor
 import com.glassedit.app.processing.utility.PdfWatermarkConfig
 import com.glassedit.app.ui.ScrollablePillRow
 import com.glassedit.app.ui.glass.GlassCard
 import com.glassedit.app.ui.glass.GlassChip
+import com.glassedit.app.ui.glass.GlassCircle
 import com.glassedit.app.ui.theme.LocalGlassPalette
 import com.glassedit.domain.usecase.OutputPathProvider
 import com.glassedit.domain.usecase.SaveResult
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.UUID
 
@@ -103,12 +109,9 @@ val PDF_SUITE_TOOL_IDS: Set<String> = setOf(
     "pdf_split",
     "pdf_organize",
     "pdf_rotate",
-    "pdf_remove_pages",
     "pdf_extract_pages",
     "pdf_compress",
     "pdf_grayscale",
-    "pdf_to_images",
-    "img_to_pdf",
     "pdf_sign",
     "pdf_watermark",
     "pdf_page_numbers",
@@ -117,13 +120,33 @@ val PDF_SUITE_TOOL_IDS: Set<String> = setOf(
     "pdf_ocr",
     "pdf_viewer",
     "pdf_repair",
+    "pdf_convert",
+    "pdf_protect",
+    "pdf_forms",
+    "img_forms",
 )
+
+private enum class PdfPageScope(val label: String) {
+    THIS_PAGE("This Page"),
+    ALL_PAGES("All Pages"),
+    CERTAIN_PAGES("Certain Pages"),
+}
 
 private data class SigStroke(
     val points: List<Offset>,
     val color: Int,
     val widthPx: Float,
 )
+
+private data class PdfUndoSnapshot(
+    val pages: List<PdfPageRef>,
+    val activeIndex: Int,
+    val redactions: List<RectF>,
+    val highlights: List<RectF>,
+    val sigCount: Int,
+)
+
+private const val PIN_PREFS = "croply_pdf_pins"
 
 @Composable
 internal fun ColumnScope.PdfSuiteWorkspace(
@@ -132,33 +155,51 @@ internal fun ColumnScope.PdfSuiteWorkspace(
     isBusy: Boolean,
     onBusyChange: (Boolean) -> Unit,
     onToast: (String) -> Unit,
+    initialPdfUri: Uri? = null,
+    onConsumeInitialPdfUri: () -> Unit = {},
 ) {
     val palette = LocalGlassPalette.current
+    if (toolId == "pdf_convert") {
+        PdfConvertToolScreen(outputProvider = outputProvider, isBusy = isBusy, onBusyChange = onBusyChange, onToast = onToast)
+        return
+    }
+    if (toolId == "pdf_protect") {
+        PdfProtectToolScreen(outputProvider = outputProvider, isBusy = isBusy, onBusyChange = onBusyChange, onToast = onToast)
+        return
+    }
+    if (toolId == "img_forms") {
+        ImageFormsToolScreen(outputProvider = outputProvider, isBusy = isBusy, onBusyChange = onBusyChange, onToast = onToast)
+        return
+    }
+    if (toolId == "pdf_forms") {
+        PdfFormsToolScreen(outputProvider = outputProvider, isBusy = isBusy, onBusyChange = onBusyChange, onToast = onToast)
+        return
+    }
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    val pinPrefs = remember(ctx) { ctx.applicationContext.getSharedPreferences(PIN_PREFS, Context.MODE_PRIVATE) }
 
     val pages = remember(toolId) { mutableStateListOf<PdfPageRef>() }
     val tempFiles = remember(toolId) { mutableStateListOf<File>() }
     var activeIndex by remember(toolId) { mutableIntStateOf(0) }
     var previewBmp by remember(toolId) { mutableStateOf<Bitmap?>(null) }
 
+    // Fast Undo stack
+    val undoStack = remember(toolId) { mutableStateListOf<PdfUndoSnapshot>() }
+
     // Common UI state
     var exportName by remember(toolId) { mutableStateOf("") }
     var zoomScale by remember(toolId) { mutableFloatStateOf(1f) }
     var panOffset by remember(toolId) { mutableStateOf(Offset.Zero) }
-
-    // Tool-specific states
+    var pageScope by remember(toolId) { mutableStateOf(PdfPageScope.ALL_PAGES) }
     var rangeText by remember(toolId) { mutableStateOf("") }
+
+    // Compress / Grayscale / Extract image states
     var compressLevel by remember(toolId) { mutableStateOf(PdfCompressLevel.BALANCED) }
     var grayscaleEnabled by remember(toolId) { mutableStateOf(toolId == "pdf_grayscale") }
     var invertColors by remember(toolId) { mutableStateOf(false) }
     var exportAsJpeg by remember(toolId) { mutableStateOf(true) }
     var imgExportEdge by remember(toolId) { mutableIntStateOf(1600) }
-
-    // Image to PDF state
-    val pickedImages = remember(toolId) { mutableStateListOf<Bitmap>() }
-    var pagePreset by remember(toolId) { mutableStateOf(PdfPageSizePreset.A4) }
-    var marginMm by remember(toolId) { mutableFloatStateOf(8f) }
 
     // Watermark state
     var wmText by remember(toolId) { mutableStateOf("CONFIDENTIAL") }
@@ -175,7 +216,7 @@ internal fun ColumnScope.PdfSuiteWorkspace(
     var numPosition by remember(toolId) { mutableStateOf(PdfNumberPosition.BOTTOM_CENTER) }
     var numFontPt by remember(toolId) { mutableFloatStateOf(11f) }
 
-    // Crop margins state
+    // Crop margins state (expanded up to 47% per edge)
     var cropLeft by remember(toolId) { mutableFloatStateOf(0f) }
     var cropTop by remember(toolId) { mutableFloatStateOf(0f) }
     var cropRight by remember(toolId) { mutableFloatStateOf(0f) }
@@ -187,17 +228,25 @@ internal fun ColumnScope.PdfSuiteWorkspace(
     var sigColor by remember(toolId) { mutableIntStateOf(AndroidColor.rgb(20, 40, 120)) }
     var sigThickness by remember(toolId) { mutableFloatStateOf(6f) }
     var sigNormX by remember(toolId) { mutableFloatStateOf(0.72f) }
-    var sigNormY by remember(toolId) { mutableFloatStateOf(0.84f) }
-    var sigScale by remember(toolId) { mutableFloatStateOf(0.26f) }
-    var sigAllPages by remember(toolId) { mutableStateOf(false) }
+    var sigNormY by remember(toolId) { mutableFloatStateOf(0.82f) }
+    var sigScale by remember(toolId) { mutableFloatStateOf(0.28f) }
     var sigPadWidth by remember(toolId) { mutableIntStateOf(600) }
     var sigPadHeight by remember(toolId) { mutableIntStateOf(220) }
 
-    // Redaction state
+    // Redaction & Reader highlight states
     val redactionBoxes = remember(toolId) { mutableStateListOf<RectF>() }
-    var redactStart by remember(toolId) { mutableStateOf<Offset?>(null) }
-    var redactEnd by remember(toolId) { mutableStateOf<Offset?>(null) }
-    var redactAllPages by remember(toolId) { mutableStateOf(false) }
+    val highlightBoxes = remember(toolId) { mutableStateListOf<RectF>() }
+    var drawStart by remember(toolId) { mutableStateOf<Offset?>(null) }
+    var drawEnd by remember(toolId) { mutableStateOf<Offset?>(null) }
+    var readerHighlightMode by remember(toolId) { mutableStateOf(false) }
+
+    // Reader menu, find text, and bookmark pin states
+    var readerMenuOpen by remember(toolId) { mutableStateOf(false) }
+    var findDialogOpen by remember(toolId) { mutableStateOf(false) }
+    var findQuery by remember(toolId) { mutableStateOf("") }
+    var findHits by remember(toolId) { mutableStateOf<List<Int>>(emptyList()) }
+    var findRunning by remember(toolId) { mutableStateOf(false) }
+    var resumePinPage by remember(toolId) { mutableStateOf<Int?>(null) }
 
     // OCR state
     var ocrText by remember(toolId) { mutableStateOf("") }
@@ -206,12 +255,92 @@ internal fun ColumnScope.PdfSuiteWorkspace(
     // Repair state
     var repairHighRes by remember(toolId) { mutableStateOf(true) }
 
-    // Strict lifecycle cleanup of temp files and bitmaps
+    // Finger swipe tracking for flipping pages at 1x zoom
+    var swipeAccumX by remember(toolId) { mutableFloatStateOf(0f) }
+
+    fun pushUndo() {
+        undoStack.add(
+            PdfUndoSnapshot(
+                pages = pages.toList(),
+                activeIndex = activeIndex,
+                redactions = redactionBoxes.toList(),
+                highlights = highlightBoxes.toList(),
+                sigCount = sigStrokes.size,
+            )
+        )
+        if (undoStack.size > 20) undoStack.removeAt(0)
+    }
+
+    fun performUndo() {
+        val snap = undoStack.removeLastOrNull() ?: run {
+            onToast("Nothing to undo")
+            return
+        }
+        pages.clear()
+        pages.addAll(snap.pages)
+        activeIndex = snap.activeIndex.coerceIn(0, (snap.pages.size - 1).coerceAtLeast(0))
+        redactionBoxes.clear()
+        redactionBoxes.addAll(snap.redactions)
+        highlightBoxes.clear()
+        highlightBoxes.addAll(snap.highlights)
+        while (sigStrokes.size > snap.sigCount && sigStrokes.isNotEmpty()) {
+            sigStrokes.removeAt(sigStrokes.lastIndex)
+        }
+        onToast("Undid last change")
+    }
+
+    fun resolvedScopePages(): List<PdfPageRef> {
+        if (pages.isEmpty()) return emptyList()
+        val safeIdx = activeIndex.coerceIn(0, pages.lastIndex)
+        return when (pageScope) {
+            PdfPageScope.THIS_PAGE -> listOf(pages[safeIdx])
+            PdfPageScope.ALL_PAGES -> pages.toList()
+            PdfPageScope.CERTAIN_PAGES -> PdfSuiteProcessor.parsePageRanges(rangeText, pages.size).mapNotNull { pages.getOrNull(it) }
+        }
+    }
+
+    // Resume-from-pin check when a PDF is loaded in PDF Reader
+    fun checkSavedPin(docName: String, count: Int) {
+        if (toolId != "pdf_viewer") return
+        val saved = pinPrefs.getInt("pin_$docName", -1)
+        if (saved in 1 until count) {
+            resumePinPage = saved
+        }
+    }
+
+    // Auto-load PDF when launched via Android 'Open with Croply'
+    LaunchedEffect(initialPdfUri, toolId) {
+        val incoming = initialPdfUri ?: return@LaunchedEffect
+        if (toolId != "pdf_viewer") return@LaunchedEffect
+        onBusyChange(true)
+        try {
+            val name = queryPdfName(ctx, incoming)
+            val imported = PdfSuiteProcessor.importPdf(ctx, incoming, name)
+            if (imported.isNotEmpty()) {
+                pages.clear()
+                tempFiles.add(imported.first().tempFile)
+                pages.addAll(imported)
+                activeIndex = 0
+                zoomScale = 1f
+                panOffset = Offset.Zero
+                checkSavedPin(name, imported.size)
+                onToast("Opened $name (${imported.size} pages)")
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            onToast("Could not open PDF: ${t.message ?: "unknown"}")
+        } finally {
+            onBusyChange(false)
+            onConsumeInitialPdfUri()
+        }
+    }
+
+    // Cleanup temp PDF files safely on dispose (let GC reclaim Compose-bound bitmaps)
     DisposableEffect(toolId) {
         onDispose {
             previewBmp = null
             pages.clear()
-            pickedImages.clear()
             PdfToolkitProcessor.cleanupTempFiles(tempFiles.toList())
         }
     }
@@ -239,7 +368,7 @@ internal fun ColumnScope.PdfSuiteWorkspace(
             val cropCfg = if (toolId == "pdf_crop") {
                 PdfCropMargins(cropLeft, cropTop, cropRight, cropBottom)
             } else null
-            val rendered = PdfSuiteProcessor.renderPage(
+            previewBmp = PdfSuiteProcessor.renderPage(
                 ref = ref,
                 maxEdge = 1100,
                 grayscale = grayscaleEnabled,
@@ -247,7 +376,6 @@ internal fun ColumnScope.PdfSuiteWorkspace(
                 crop = cropCfg,
                 forPrint = false,
             )
-            previewBmp = rendered
         } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {
@@ -292,13 +420,15 @@ internal fun ColumnScope.PdfSuiteWorkspace(
             }
             val path = AndroidPath().apply {
                 moveTo(st.points.first().x, st.points.first().y)
-                for (i in 1 until st.points.size) {
-                    lineTo(st.points[i].x, st.points[i].y)
-                }
+                for (i in 1 until st.points.size) lineTo(st.points[i].x, st.points[i].y)
             }
             c.drawPath(path, p)
         }
         return bmp
+    }
+
+    val liveSigBmp = remember(sigStrokes.size, sigPadWidth, sigPadHeight) {
+        if (toolId == "pdf_sign" && sigStrokes.isNotEmpty()) renderSignatureBitmap() else null
     }
 
     val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -307,10 +437,13 @@ internal fun ColumnScope.PdfSuiteWorkspace(
             onBusyChange(true)
             var added = 0
             try {
+                var firstName = ""
                 uris.forEach { uri ->
                     val name = queryPdfName(ctx, uri)
+                    if (firstName.isEmpty()) firstName = name
                     val imported = PdfSuiteProcessor.importPdf(ctx, uri, name)
                     if (imported.isNotEmpty()) {
+                        pushUndo()
                         tempFiles.add(imported.first().tempFile)
                         pages.addAll(imported)
                         added += imported.size
@@ -319,6 +452,7 @@ internal fun ColumnScope.PdfSuiteWorkspace(
                 if (added > 0) {
                     onToast("Loaded $added page(s)")
                     if (activeIndex !in pages.indices) activeIndex = 0
+                    if (firstName.isNotEmpty()) checkSavedPin(firstName, pages.size)
                 }
             } catch (ce: CancellationException) {
                 throw ce
@@ -330,191 +464,409 @@ internal fun ColumnScope.PdfSuiteWorkspace(
         }
     }
 
-    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
-        if (uris.isEmpty()) return@rememberLauncherForActivityResult
-        scope.launch {
-            onBusyChange(true)
-            var loaded = 0
-            try {
-                uris.forEach { uri ->
-                    val bmp = ImageIO.decodePreview(ctx.contentResolver, uri, maxEdge = 1600)
-                    pickedImages.add(bmp)
-                    loaded++
+    // Resume-from-pin dialog in PDF Reader
+    val pinTarget = resumePinPage
+    if (pinTarget != null && toolId == "pdf_viewer") {
+        AlertDialog(
+            onDismissRequest = { resumePinPage = null },
+            title = { Text("Resume reading?") },
+            text = { Text("You pinned Page ${pinTarget + 1}. Would you like to resume where you stopped?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    activeIndex = pinTarget.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
+                    resumePinPage = null
+                }) { Text("Resume") }
+            },
+            dismissButton = {
+                TextButton(onClick = { resumePinPage = null }) { Text("Start at Page 1") }
+            },
+        )
+    }
+
+    // Offline Find Text dialog in PDF Reader
+    if (findDialogOpen && toolId == "pdf_viewer") {
+        AlertDialog(
+            onDismissRequest = { findDialogOpen = false },
+            title = { Text("Find Text in PDF") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = findQuery,
+                        onValueChange = { findQuery = it },
+                        label = { Text("Keyword") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (findRunning) {
+                        Text("Searching pages offline...", fontSize = 12.sp, color = palette.secondaryInk)
+                    } else if (findHits.isNotEmpty()) {
+                        Text("Found on ${findHits.size} page(s):", fontSize = 12.sp, color = palette.primaryInk)
+                        ScrollablePillRow {
+                            findHits.forEach { pg ->
+                                GlassChip(label = "Page ${pg + 1}", selected = pg == safeActiveIndex, onClick = {
+                                    activeIndex = pg
+                                    findDialogOpen = false
+                                })
+                            }
+                        }
+                    }
                 }
-                if (loaded > 0) onToast("Added $loaded image(s)")
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (t: Throwable) {
-                onToast("Image load failed: ${t.message ?: "unknown"}")
-            } finally {
-                onBusyChange(false)
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val q = findQuery.trim()
+                    if (q.isEmpty() || pages.isEmpty() || findRunning) return@TextButton
+                    scope.launch {
+                        findRunning = true
+                        val engine = OcrEngine()
+                        val matches = mutableListOf<Int>()
+                        try {
+                            pages.forEachIndexed { idx, ref ->
+                                coroutineContext.ensureActive()
+                                val bmp = PdfSuiteProcessor.renderPage(ref, maxEdge = 1200, forPrint = false)
+                                try {
+                                    val res = engine.recognize(bmp)
+                                    if (res.fullText.contains(q, ignoreCase = true)) matches.add(idx)
+                                } finally {
+                                    if (!bmp.isRecycled) bmp.recycle()
+                                }
+                            }
+                            findHits = matches
+                            if (matches.isEmpty()) onToast("No matches for \"$q\"")
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (t: Throwable) {
+                            onToast("Search failed: ${t.message ?: "Error"}")
+                        } finally {
+                            engine.close()
+                            findRunning = false
+                        }
+                    }
+                }) { Text(if (findRunning) "Searching..." else "Search") }
+            },
+            dismissButton = {
+                TextButton(onClick = { findDialogOpen = false }) { Text("Close") }
+            },
+        )
+    }
+
+    // ─── PINNED LIVE PREVIEW (Full-screen default for PDF Reader) ───
+    val pv = previewBmp
+    val drawModeActive = (toolId == "pdf_redact") || (toolId == "pdf_viewer" && readerHighlightMode)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (toolId == "pdf_viewer") Modifier.weight(1f) else Modifier.height(250.dp))
+            .clip(RoundedCornerShape(16.dp))
+            .background(palette.cardTint.copy(alpha = 0.5f))
+            .border(1.dp, palette.edgeHighlight, RoundedCornerShape(16.dp))
+            .pointerInput(toolId, pv, drawModeActive, zoomScale, pages.size, safeActiveIndex) {
+                if (drawModeActive && pv != null) {
+                    detectDragGestures(
+                        onDragStart = { start -> drawStart = start; drawEnd = start },
+                        onDrag = { change, _ -> change.consume(); drawEnd = change.position },
+                        onDragEnd = {
+                            val s = drawStart
+                            val e = drawEnd
+                            if (s != null && e != null && size.width > 0 && size.height > 0) {
+                                val pad = 6.dp.toPx()
+                                val availW = (size.width - pad * 2f).coerceAtLeast(1f)
+                                val availH = (size.height - pad * 2f).coerceAtLeast(1f)
+                                val sc = minOf(availW / pv.width.coerceAtLeast(1), availH / pv.height.coerceAtLeast(1))
+                                val drawW = pv.width * sc
+                                val drawH = pv.height * sc
+                                val ox = (size.width - drawW) * 0.5f
+                                val oy = (size.height - drawH) * 0.5f
+                                val l = ((minOf(s.x, e.x) - ox) / drawW).coerceIn(0f, 1f)
+                                val t = ((minOf(s.y, e.y) - oy) / drawH).coerceIn(0f, 1f)
+                                val r = ((maxOf(s.x, e.x) - ox) / drawW).coerceIn(0f, 1f)
+                                val b = ((maxOf(s.y, e.y) - oy) / drawH).coerceIn(0f, 1f)
+                                if (r - l > 0.02f && b - t > 0.015f) {
+                                    pushUndo()
+                                    if (toolId == "pdf_redact") {
+                                        redactionBoxes.add(RectF(l, t, r, b))
+                                    } else {
+                                        highlightBoxes.add(RectF(l, t, r, b))
+                                    }
+                                }
+                            }
+                            drawStart = null
+                            drawEnd = null
+                        },
+                        onDragCancel = { drawStart = null; drawEnd = null },
+                    )
+                } else {
+                    detectTransformGestures { _, pan, zoom, _ ->
+                        val next = (zoomScale * zoom).coerceIn(1f, 4f)
+                        zoomScale = next
+                        if (next <= 1.02f) {
+                            panOffset = Offset.Zero
+                            swipeAccumX += pan.x
+                            if (swipeAccumX < -120f && safeActiveIndex < pages.lastIndex) {
+                                activeIndex = safeActiveIndex + 1
+                                swipeAccumX = 0f
+                            } else if (swipeAccumX > 120f && safeActiveIndex > 0) {
+                                activeIndex = safeActiveIndex - 1
+                                swipeAccumX = 0f
+                            }
+                        } else {
+                            swipeAccumX = 0f
+                            panOffset = Offset(
+                                (panOffset.x + pan.x).coerceIn(-450f * (next - 1f), 450f * (next - 1f)),
+                                (panOffset.y + pan.y).coerceIn(-450f * (next - 1f), 450f * (next - 1f)),
+                            )
+                        }
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (pv != null && !pv.isRecycled) {
+            val imgBmp = remember(pv) { pv.asImageBitmap() }
+            Image(
+                bitmap = imgBmp,
+                contentDescription = "PDF page preview",
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(6.dp)
+                    .graphicsLayer {
+                        scaleX = zoomScale
+                        scaleY = zoomScale
+                        translationX = panOffset.x
+                        translationY = panOffset.y
+                    },
+                contentScale = ContentScale.Fit,
+            )
+
+            // Live overlays matched pixel-for-pixel to ContentScale.Fit rectangle
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val pad = 6.dp.toPx()
+                val availW = (size.width - pad * 2f).coerceAtLeast(1f)
+                val availH = (size.height - pad * 2f).coerceAtLeast(1f)
+                val sc = minOf(availW / pv.width.coerceAtLeast(1), availH / pv.height.coerceAtLeast(1))
+                val drawW = pv.width * sc
+                val drawH = pv.height * sc
+                val ox = (size.width - drawW) * 0.5f
+                val oy = (size.height - drawH) * 0.5f
+
+                // Redactions
+                if (toolId == "pdf_redact") {
+                    redactionBoxes.forEach { nr ->
+                        drawRect(
+                            color = Color.Black,
+                            topLeft = Offset(ox + nr.left * drawW, oy + nr.top * drawH),
+                            size = Size((nr.right - nr.left) * drawW, (nr.bottom - nr.top) * drawH),
+                        )
+                    }
+                }
+                // Reader highlights
+                if (toolId == "pdf_viewer") {
+                    highlightBoxes.forEach { nr ->
+                        drawRect(
+                            color = Color(0x66FFEB3B),
+                            topLeft = Offset(ox + nr.left * drawW, oy + nr.top * drawH),
+                            size = Size((nr.right - nr.left) * drawW, (nr.bottom - nr.top) * drawH),
+                        )
+                    }
+                }
+                // Active drag rect
+                val s = drawStart
+                val e = drawEnd
+                if (s != null && e != null) {
+                    drawRect(
+                        color = if (toolId == "pdf_redact") Color.Red.copy(alpha = 0.45f) else Color(0x88FFEB3B),
+                        topLeft = Offset(minOf(s.x, e.x), minOf(s.y, e.y)),
+                        size = Size(kotlin.math.abs(e.x - s.x), kotlin.math.abs(e.y - s.y)),
+                    )
+                }
+                // Live watermark preview
+                if (toolId == "pdf_watermark" && wmText.isNotBlank()) {
+                    val c = Color(wmColor).copy(alpha = wmAlpha.coerceIn(0.08f, 0.75f))
+                    val stepY = drawH / 3f
+                    val centers = if (wmTiled) {
+                        listOf(
+                            Offset(ox + drawW * 0.25f, oy + stepY * 0.5f),
+                            Offset(ox + drawW * 0.75f, oy + stepY * 0.5f),
+                            Offset(ox + drawW * 0.5f, oy + drawH * 0.5f),
+                            Offset(ox + drawW * 0.25f, oy + drawH - stepY * 0.5f),
+                            Offset(ox + drawW * 0.75f, oy + drawH - stepY * 0.5f),
+                        )
+                    } else listOf(Offset(ox + drawW * 0.5f, oy + drawH * 0.5f))
+                    centers.forEach { pt ->
+                        rotate(degrees = if (wmDiagonal) -34f else 0f, pivot = pt) {
+                            val barW = drawW * (0.45f * wmScale.coerceIn(0.4f, 1.5f))
+                            val barH = 14f * wmScale
+                            drawRoundRect(
+                                color = c,
+                                topLeft = Offset(pt.x - barW * 0.5f, pt.y - barH * 0.5f),
+                                size = Size(barW, barH),
+                            )
+                        }
+                    }
+                }
             }
+
+            // Live signature image overlay positioned accurately via X/Y/Size sliders
+            if (toolId == "pdf_sign" && liveSigBmp != null && !liveSigBmp.isRecycled) {
+                val sigImg = remember(liveSigBmp) { liveSigBmp.asImageBitmap() }
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Image(
+                        bitmap = sigImg,
+                        contentDescription = "Live signature preview",
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .graphicsLayer {
+                                val pad = 6.dp.toPx()
+                                val availW = (size.width - pad * 2f).coerceAtLeast(1f)
+                                val availH = (size.height - pad * 2f).coerceAtLeast(1f)
+                                val sc = minOf(availW / pv.width.coerceAtLeast(1), availH / pv.height.coerceAtLeast(1))
+                                val drawW = pv.width * sc
+                                val drawH = pv.height * sc
+                                val ox = (size.width - drawW) * 0.5f
+                                val oy = (size.height - drawH) * 0.5f
+                                translationX = ox + sigNormX * drawW - (size.width * sigScale * 0.5f)
+                                translationY = oy + sigNormY * drawH - (size.height * sigScale * 0.25f)
+                                scaleX = sigScale.coerceIn(0.12f, 0.7f) * 2.2f
+                                scaleY = sigScale.coerceIn(0.12f, 0.7f) * 2.2f
+                            },
+                        contentScale = ContentScale.Fit,
+                    )
+                }
+            }
+
+            // Live page number & header/footer preview badge
+            if (toolId == "pdf_page_numbers") {
+                val label = numFormat.replace("{n}", "${safeActiveIndex + 1}").replace("{total}", "${pages.size}")
+                val posAlign = when (numPosition) {
+                    PdfNumberPosition.BOTTOM_CENTER -> Alignment.BottomCenter
+                    PdfNumberPosition.BOTTOM_RIGHT -> Alignment.BottomEnd
+                    PdfNumberPosition.BOTTOM_LEFT -> Alignment.BottomStart
+                    PdfNumberPosition.TOP_CENTER -> Alignment.TopCenter
+                    PdfNumberPosition.TOP_RIGHT -> Alignment.TopEnd
+                    PdfNumberPosition.TOP_LEFT -> Alignment.TopStart
+                }
+                Text(
+                    text = label,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    modifier = Modifier
+                        .align(posAlign)
+                        .padding(14.dp)
+                        .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                )
+            }
+
+            // Live watermark text chip
+            if (toolId == "pdf_watermark" && wmText.isNotBlank()) {
+                Text(
+                    text = wmText,
+                    fontSize = (16f * wmScale.coerceIn(0.6f, 1.5f)).sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(wmColor).copy(alpha = wmAlpha.coerceIn(0.12f, 0.85f)),
+                    modifier = Modifier.graphicsLayer { rotationZ = if (wmDiagonal) -34f else 0f },
+                )
+            }
+        } else {
+            Text(
+                text = if (isBusy) "Loading PDF..." else "Tap Add PDF to get started",
+                fontSize = 13.sp,
+                color = palette.secondaryInk,
+            )
+        }
+
+        // PDF Reader Top-Right Three-Dot Overflow Menu
+        if (toolId == "pdf_viewer") {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(10.dp),
+            ) {
+                GlassCircle(onClick = { readerMenuOpen = true }) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = "Reader options",
+                        tint = palette.primaryInk,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                DropdownMenu(expanded = readerMenuOpen, onDismissRequest = { readerMenuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Open PDF") },
+                        onClick = { readerMenuOpen = false; pdfPicker.launch(arrayOf("application/pdf")) },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Find Text") },
+                        onClick = { readerMenuOpen = false; findDialogOpen = true },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(if (readerHighlightMode) "Stop Highlighting" else "Highlight Text") },
+                        onClick = { readerMenuOpen = false; readerHighlightMode = !readerHighlightMode },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Pin Current Page") },
+                        onClick = {
+                            readerMenuOpen = false
+                            val ref = currentRef ?: return@DropdownMenuItem
+                            pinPrefs.edit().putInt("pin_${ref.sourceName}", safeActiveIndex).apply()
+                            onToast("Pinned Page ${safeActiveIndex + 1} of ${ref.sourceName}")
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(if (invertColors) "Normal Colors" else "Night Invert") },
+                        onClick = { readerMenuOpen = false; invertColors = !invertColors },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(if (grayscaleEnabled) "Color Mode" else "Grayscale Mode") },
+                        onClick = { readerMenuOpen = false; grayscaleEnabled = !grayscaleEnabled },
+                    )
+                }
+            }
+            if (pages.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(10.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color.Black.copy(alpha = 0.6f))
+                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Prev", color = Color.White, fontSize = 11.sp, modifier = Modifier.clickable { if (safeActiveIndex > 0) activeIndex = safeActiveIndex - 1 })
+                    Text("${safeActiveIndex + 1} / ${pages.size}", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("Next", color = Color.White, fontSize = 11.sp, modifier = Modifier.clickable { if (safeActiveIndex < pages.lastIndex) activeIndex = safeActiveIndex + 1 })
+                }
+            }
+        }
+
+        if (isBusy) {
+            CircularProgressIndicator(modifier = Modifier.size(32.dp), color = palette.accentSky)
         }
     }
 
-    // ─── PINNED NON-SCROLLING LIVE PREVIEW ───
-    if (toolId == "img_to_pdf") {
-        val activeImg = pickedImages.firstOrNull()
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(210.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(palette.cardTint.copy(alpha = 0.5f))
-                .border(1.dp, palette.edgeHighlight, RoundedCornerShape(16.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (activeImg != null && !activeImg.isRecycled) {
-                val imgBmp = remember(activeImg) { activeImg.asImageBitmap() }
-                Image(
-                    bitmap = imgBmp,
-                    contentDescription = "First page preview",
-                    modifier = Modifier.fillMaxSize().padding(10.dp),
-                    contentScale = ContentScale.Fit,
-                )
-            } else {
-                Text("Tap Pick Images below to build your PDF", fontSize = 13.sp, color = palette.secondaryInk)
+    // Minimal bar when PDF Reader is open in full-screen mode
+    if (toolId == "pdf_viewer") {
+        Spacer(Modifier.height(6.dp))
+        ScrollablePillRow {
+            GlassChip(label = if (pages.isEmpty()) "Open PDF" else "Open Another", selected = true, onClick = { pdfPicker.launch(arrayOf("application/pdf")) })
+            if (pages.isNotEmpty()) {
+                GlassChip(label = "Undo", selected = undoStack.isNotEmpty(), onClick = { performUndo() })
+                GlassChip(label = "Pin Page ${safeActiveIndex + 1}", selected = false, onClick = {
+                    val ref = currentRef ?: return@GlassChip
+                    pinPrefs.edit().putInt("pin_${ref.sourceName}", safeActiveIndex).apply()
+                    onToast("Pinned Page ${safeActiveIndex + 1}")
+                })
+                GlassChip(label = if (readerHighlightMode) "Highlighting On" else "Highlight", selected = readerHighlightMode, onClick = { readerHighlightMode = !readerHighlightMode })
             }
         }
-    } else {
-        val pv = previewBmp
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(if (toolId == "pdf_viewer") 360.dp else 230.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(palette.cardTint.copy(alpha = 0.5f))
-                .border(1.dp, palette.edgeHighlight, RoundedCornerShape(16.dp))
-                .pointerInput(toolId, pv) {
-                    if (toolId == "pdf_redact" && pv != null) {
-                        detectDragGestures(
-                            onDragStart = { start ->
-                                redactStart = start
-                                redactEnd = start
-                            },
-                            onDrag = { change, _ ->
-                                change.consume()
-                                redactEnd = change.position
-                            },
-                            onDragEnd = {
-                                val s = redactStart
-                                val e = redactEnd
-                                if (s != null && e != null && size.width > 0 && size.height > 0) {
-                                    val pad = 6.dp.toPx()
-                                    val availW = (size.width - pad * 2f).coerceAtLeast(1f)
-                                    val availH = (size.height - pad * 2f).coerceAtLeast(1f)
-                                    val sc = minOf(availW / pv.width.coerceAtLeast(1), availH / pv.height.coerceAtLeast(1))
-                                    val drawW = pv.width * sc
-                                    val drawH = pv.height * sc
-                                    val ox = (size.width - drawW) * 0.5f
-                                    val oy = (size.height - drawH) * 0.5f
-                                    val l = ((minOf(s.x, e.x) - ox) / drawW).coerceIn(0f, 1f)
-                                    val t = ((minOf(s.y, e.y) - oy) / drawH).coerceIn(0f, 1f)
-                                    val r = ((maxOf(s.x, e.x) - ox) / drawW).coerceIn(0f, 1f)
-                                    val b = ((maxOf(s.y, e.y) - oy) / drawH).coerceIn(0f, 1f)
-                                    if (r - l > 0.02f && b - t > 0.02f) {
-                                        redactionBoxes.add(RectF(l, t, r, b))
-                                    }
-                                }
-                                redactStart = null
-                                redactEnd = null
-                            },
-                            onDragCancel = {
-                                redactStart = null
-                                redactEnd = null
-                            },
-                        )
-                    } else {
-                        detectTransformGestures { _, pan, zoom, _ ->
-                            val next = (zoomScale * zoom).coerceIn(1f, 4f)
-                            zoomScale = next
-                            panOffset = if (next > 1.02f) {
-                                Offset(
-                                    (panOffset.x + pan.x).coerceIn(-450f * (next - 1f), 450f * (next - 1f)),
-                                    (panOffset.y + pan.y).coerceIn(-450f * (next - 1f), 450f * (next - 1f)),
-                                )
-                            } else Offset.Zero
-                        }
-                    }
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            if (pv != null && !pv.isRecycled) {
-                val imgBmp = remember(pv) { pv.asImageBitmap() }
-                Image(
-                    bitmap = imgBmp,
-                    contentDescription = "PDF page preview",
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(6.dp)
-                        .graphicsLayer {
-                            scaleX = zoomScale
-                            scaleY = zoomScale
-                            translationX = panOffset.x
-                            translationY = panOffset.y
-                        },
-                    contentScale = ContentScale.Fit,
-                )
-                if (toolId == "pdf_redact") {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val pad = 6.dp.toPx()
-                        val availW = (size.width - pad * 2f).coerceAtLeast(1f)
-                        val availH = (size.height - pad * 2f).coerceAtLeast(1f)
-                        val sc = minOf(availW / pv.width.coerceAtLeast(1), availH / pv.height.coerceAtLeast(1))
-                        val drawW = pv.width * sc
-                        val drawH = pv.height * sc
-                        val ox = (size.width - drawW) * 0.5f
-                        val oy = (size.height - drawH) * 0.5f
-                        redactionBoxes.forEach { nr ->
-                            drawRect(
-                                color = Color.Black,
-                                topLeft = Offset(ox + nr.left * drawW, oy + nr.top * drawH),
-                                size = Size((nr.right - nr.left) * drawW, (nr.bottom - nr.top) * drawH),
-                            )
-                        }
-                        val s = redactStart
-                        val e = redactEnd
-                        if (s != null && e != null) {
-                            drawRect(
-                                color = Color.Red.copy(alpha = 0.45f),
-                                topLeft = Offset(minOf(s.x, e.x), minOf(s.y, e.y)),
-                                size = Size(kotlin.math.abs(e.x - s.x), kotlin.math.abs(e.y - s.y)),
-                            )
-                        }
-                    }
-                }
-                if (toolId == "pdf_sign" && sigStrokes.isNotEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(10.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color.Black.copy(alpha = 0.55f))
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                    ) {
-                        Text(
-                            text = "Signature positioned (${(sigNormX * 100).toInt()}%, ${(sigNormY * 100).toInt()}%)",
-                            color = Color.White,
-                            fontSize = 10.sp,
-                        )
-                    }
-                }
-            } else {
-                Text(
-                    text = if (isBusy) "Loading PDF..." else "Tap Add PDF below to get started",
-                    fontSize = 13.sp,
-                    color = palette.secondaryInk,
-                )
-            }
-            if (isBusy) {
-                CircularProgressIndicator(modifier = Modifier.size(32.dp), color = palette.accentSky)
-            }
-        }
+        return
     }
 
     Spacer(Modifier.height(8.dp))
 
-    // ─── SCROLLABLE CONTROLS BELOW PINNED PREVIEW ───
+    // ─── SCROLLABLE CONTROLS FOR EDITING PDF TOOLS ───
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -522,25 +874,20 @@ internal fun ColumnScope.PdfSuiteWorkspace(
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (toolId != "img_to_pdf" && pages.isNotEmpty()) {
-            // Zoom & Page Navigation Bar
+        if (pages.isNotEmpty()) {
+            // Navigation + Undo + Zoom
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 GlassChip(label = "Prev", selected = false, onClick = { if (safeActiveIndex > 0) activeIndex = safeActiveIndex - 1 })
-                Text(
-                    text = "Page ${safeActiveIndex + 1}/${pages.size}",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = palette.primaryInk,
-                )
+                Text("${safeActiveIndex + 1}/${pages.size}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.primaryInk)
                 GlassChip(label = "Next", selected = false, onClick = { if (safeActiveIndex < pages.lastIndex) activeIndex = safeActiveIndex + 1 })
+                GlassChip(label = "Undo (${undoStack.size})", selected = undoStack.isNotEmpty(), onClick = { performUndo() })
                 if (toolId != "pdf_redact") {
                     Spacer(Modifier.weight(1f))
                     Text("${String.format("%.1f", zoomScale)}×", fontSize = 11.sp, color = palette.secondaryInk)
-                    GlassChip(label = "1×", selected = zoomScale <= 1.05f, onClick = { zoomScale = 1f; panOffset = Offset.Zero })
                 }
             }
             if (toolId != "pdf_redact") {
@@ -582,19 +929,15 @@ internal fun ColumnScope.PdfSuiteWorkspace(
                                 .graphicsLayer { rotationZ = ref.rotationDeg.toFloat() },
                             contentScale = ContentScale.Fit,
                         )
-                        Text(
-                            text = "${idx + 1}${if (ref.rotationDeg != 0) " · ${ref.rotationDeg}°" else ""}",
-                            fontSize = 10.sp,
-                            color = palette.primaryInk,
-                            maxLines = 1,
-                        )
-                        if (toolId == "pdf_remove_pages" || toolId == "pdf_extract_pages" || toolId == "pdf_organize") {
+                        Text("${idx + 1}${if (ref.rotationDeg != 0) " · ${ref.rotationDeg}°" else ""}", fontSize = 10.sp, color = palette.primaryInk, maxLines = 1)
+                        if (toolId == "pdf_organize" || toolId == "pdf_extract_pages") {
                             Text(
                                 text = if (ref.selected) "Keep" else "Drop",
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (ref.selected) palette.accentSky else Color(0xFFE53935),
                                 modifier = Modifier.clickable {
+                                    pushUndo()
                                     pages[idx] = ref.copy(selected = !ref.selected)
                                 },
                             )
@@ -605,146 +948,121 @@ internal fun ColumnScope.PdfSuiteWorkspace(
         }
 
         // Source Picker Row
-        if (toolId != "img_to_pdf") {
-            ScrollablePillRow {
-                GlassChip(
-                    label = if (pages.isEmpty()) "Add PDF(s)" else "Add More PDFs",
-                    selected = true,
-                    onClick = { pdfPicker.launch(arrayOf("application/pdf")) },
-                )
-                if (pages.isNotEmpty()) {
-                    GlassChip(
-                        label = "Clear All",
-                        selected = false,
-                        onClick = {
-                            pages.clear()
-                            activeIndex = 0
-                            redactionBoxes.clear()
-                            ocrText = ""
-                        },
-                    )
-                }
+        ScrollablePillRow {
+            GlassChip(label = if (pages.isEmpty()) "Add PDF(s)" else "Add More PDFs", selected = true, onClick = { pdfPicker.launch(arrayOf("application/pdf")) })
+            if (pages.isNotEmpty()) {
+                GlassChip(label = "Clear All", selected = false, onClick = {
+                    pushUndo()
+                    pages.clear()
+                    activeIndex = 0
+                    redactionBoxes.clear()
+                    ocrText = ""
+                })
             }
         }
 
-        // Optional Rename Output File
-        if (toolId != "pdf_viewer") {
-            OutlinedTextField(
-                value = exportName,
-                onValueChange = { exportName = it },
-                label = { Text("Rename export file (optional)", fontSize = 12.sp) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
+        // Universal Page Scope Selector (This / All / Certain Pages)
+        if (pages.isNotEmpty() && toolId !in setOf("pdf_merge", "pdf_organize")) {
+            ScrollablePillRow {
+                PdfPageScope.entries.forEach { sc ->
+                    GlassChip(label = sc.label, selected = pageScope == sc, onClick = { pageScope = sc })
+                }
+            }
+            if (pageScope == PdfPageScope.CERTAIN_PAGES) {
+                OutlinedTextField(
+                    value = rangeText,
+                    onValueChange = { rangeText = it },
+                    label = { Text("Pages (e.g. 1-3, 5)", fontSize = 12.sp) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
+
+        OutlinedTextField(
+            value = exportName,
+            onValueChange = { exportName = it },
+            label = { Text("Rename export file (optional)", fontSize = 12.sp) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
 
         // ─── TOOL-SPECIFIC CONTROLS ───
         when (toolId) {
             "pdf_merge" -> {
-                Text(
-                    "Add 2 or more PDFs above, reorder with Move Left/Right if needed, then export one merged PDF.",
-                    fontSize = 12.sp,
-                    color = palette.secondaryInk,
-                )
                 if (pages.size >= 2) {
                     ScrollablePillRow {
-                        GlassChip(
-                            label = "Move Left",
-                            selected = false,
-                            onClick = {
-                                if (safeActiveIndex > 0) {
-                                    val item = pages.removeAt(safeActiveIndex)
-                                    pages.add(safeActiveIndex - 1, item)
-                                    activeIndex = safeActiveIndex - 1
-                                }
-                            },
-                        )
-                        GlassChip(
-                            label = "Move Right",
-                            selected = false,
-                            onClick = {
-                                if (safeActiveIndex < pages.lastIndex) {
-                                    val item = pages.removeAt(safeActiveIndex)
-                                    pages.add(safeActiveIndex + 1, item)
-                                    activeIndex = safeActiveIndex + 1
-                                }
-                            },
-                        )
+                        GlassChip(label = "Move Left", selected = false, onClick = {
+                            if (safeActiveIndex > 0) {
+                                pushUndo()
+                                val item = pages.removeAt(safeActiveIndex)
+                                pages.add(safeActiveIndex - 1, item)
+                                activeIndex = safeActiveIndex - 1
+                            }
+                        })
+                        GlassChip(label = "Move Right", selected = false, onClick = {
+                            if (safeActiveIndex < pages.lastIndex) {
+                                pushUndo()
+                                val item = pages.removeAt(safeActiveIndex)
+                                pages.add(safeActiveIndex + 1, item)
+                                activeIndex = safeActiveIndex + 1
+                            }
+                        })
                     }
                 }
-                GlassChip(
-                    label = "Export Merged PDF (${pages.size} pages)",
-                    selected = pages.isNotEmpty(),
-                    onClick = {
-                        if (pages.isEmpty()) { onToast("Add at least one PDF first"); return@GlassChip }
-                        if (isBusy) return@GlassChip
-                        scope.launch {
-                            onBusyChange(true)
-                            try {
-                                val bytes = PdfSuiteProcessor.buildPdf(pages.toList())
-                                saveResult(resolvedName("Croply_Merged", "pdf"), "application/pdf", bytes)
-                            } catch (ce: CancellationException) { throw ce }
-                            catch (t: Throwable) { onToast("Merge failed: ${t.message ?: "unknown"}") }
-                            finally { onBusyChange(false) }
-                        }
-                    },
-                )
+                GlassChip(label = "Export Merged PDF (${pages.size} pages)", selected = pages.isNotEmpty(), onClick = {
+                    if (isBusy || pages.isEmpty()) { if (pages.isEmpty()) onToast("Add a PDF first"); return@GlassChip }
+                    scope.launch {
+                        onBusyChange(true)
+                        try {
+                            val bytes = PdfSuiteProcessor.buildPdf(pages.toList())
+                            saveResult(resolvedName("Croply_Merged", "pdf"), "application/pdf", bytes)
+                        } catch (ce: CancellationException) { throw ce }
+                        catch (t: Throwable) { onToast("Merge failed: ${t.message ?: "unknown"}") }
+                        finally { onBusyChange(false) }
+                    }
+                })
             }
 
             "pdf_split" -> {
-                OutlinedTextField(
-                    value = rangeText,
-                    onValueChange = { rangeText = it },
-                    label = { Text("Page range (e.g. 1-3, 5) — blank = all", fontSize = 12.sp) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
                 ScrollablePillRow {
-                    GlassChip(
-                        label = "Export Range PDF",
-                        selected = pages.isNotEmpty(),
-                        onClick = {
-                            if (pages.isEmpty()) { onToast("Add a PDF first"); return@GlassChip }
-                            val idxs = PdfSuiteProcessor.parsePageRanges(rangeText, pages.size)
-                            if (idxs.isEmpty()) { onToast("No valid pages in range"); return@GlassChip }
-                            if (isBusy) return@GlassChip
-                            scope.launch {
-                                onBusyChange(true)
-                                try {
-                                    val bytes = PdfSuiteProcessor.buildPdf(idxs.map { pages[it] })
-                                    saveResult(resolvedName("Croply_Split", "pdf"), "application/pdf", bytes)
-                                } catch (ce: CancellationException) { throw ce }
-                                catch (t: Throwable) { onToast("Split failed: ${t.message ?: "unknown"}") }
-                                finally { onBusyChange(false) }
-                            }
-                        },
-                    )
-                    GlassChip(
-                        label = "Split All to ZIP",
-                        selected = false,
-                        onClick = {
-                            if (pages.isEmpty()) { onToast("Add a PDF first"); return@GlassChip }
-                            val idxs = PdfSuiteProcessor.parsePageRanges(rangeText, pages.size)
-                            if (idxs.isEmpty()) { onToast("No valid pages in range"); return@GlassChip }
-                            if (isBusy) return@GlassChip
-                            scope.launch {
-                                onBusyChange(true)
-                                try {
-                                    val zip = PdfSuiteProcessor.exportSplitAsZip(idxs.map { pages[it] })
-                                    saveResult(resolvedName("Croply_SplitPages", "zip"), "application/zip", zip)
-                                } catch (ce: CancellationException) { throw ce }
-                                catch (t: Throwable) { onToast("ZIP export failed: ${t.message ?: "unknown"}") }
-                                finally { onBusyChange(false) }
-                            }
-                        },
-                    )
+                    GlassChip(label = "Export Range PDF", selected = pages.isNotEmpty(), onClick = {
+                        if (isBusy) return@GlassChip
+                        val target = resolvedScopePages()
+                        if (target.isEmpty()) { onToast("No valid pages selected"); return@GlassChip }
+                        scope.launch {
+                            onBusyChange(true)
+                            try {
+                                val bytes = PdfSuiteProcessor.buildPdf(target)
+                                saveResult(resolvedName("Croply_Split", "pdf"), "application/pdf", bytes)
+                            } catch (ce: CancellationException) { throw ce }
+                            catch (t: Throwable) { onToast("Split failed: ${t.message ?: "unknown"}") }
+                            finally { onBusyChange(false) }
+                        }
+                    })
+                    GlassChip(label = "Split to ZIP", selected = false, onClick = {
+                        if (isBusy) return@GlassChip
+                        val target = resolvedScopePages()
+                        if (target.isEmpty()) { onToast("No valid pages selected"); return@GlassChip }
+                        scope.launch {
+                            onBusyChange(true)
+                            try {
+                                val zip = PdfSuiteProcessor.exportSplitAsZip(target)
+                                saveResult(resolvedName("Croply_SplitPages", "zip"), "application/zip", zip)
+                            } catch (ce: CancellationException) { throw ce }
+                            catch (t: Throwable) { onToast("ZIP export failed: ${t.message ?: "unknown"}") }
+                            finally { onBusyChange(false) }
+                        }
+                    })
                 }
             }
 
             "pdf_organize" -> {
+                // Includes full Remove Pages functionality (Keep/Drop, Drop Even/Odd, Duplicate, Rotate, Delete)
                 ScrollablePillRow {
                     GlassChip(label = "Move Left", selected = false, onClick = {
                         if (pages.size > 1 && safeActiveIndex > 0) {
+                            pushUndo()
                             val item = pages.removeAt(safeActiveIndex)
                             pages.add(safeActiveIndex - 1, item)
                             activeIndex = safeActiveIndex - 1
@@ -752,6 +1070,7 @@ internal fun ColumnScope.PdfSuiteWorkspace(
                     })
                     GlassChip(label = "Move Right", selected = false, onClick = {
                         if (pages.size > 1 && safeActiveIndex < pages.lastIndex) {
+                            pushUndo()
                             val item = pages.removeAt(safeActiveIndex)
                             pages.add(safeActiveIndex + 1, item)
                             activeIndex = safeActiveIndex + 1
@@ -759,173 +1078,164 @@ internal fun ColumnScope.PdfSuiteWorkspace(
                     })
                     GlassChip(label = "Duplicate", selected = false, onClick = {
                         val ref = pages.getOrNull(safeActiveIndex) ?: return@GlassChip
+                        pushUndo()
                         val copyThumb = ref.thumb.copy(ref.thumb.config ?: Bitmap.Config.ARGB_8888, false)
                         pages.add(safeActiveIndex + 1, ref.copy(id = "${ref.id}_dup_${UUID.randomUUID().toString().take(4)}", thumb = copyThumb))
                         activeIndex = safeActiveIndex + 1
                     })
                     GlassChip(label = "Rotate 90°", selected = false, onClick = {
                         val ref = pages.getOrNull(safeActiveIndex) ?: return@GlassChip
+                        pushUndo()
                         pages[safeActiveIndex] = ref.copy(rotationDeg = (ref.rotationDeg + 90) % 360)
                     })
                     GlassChip(label = "Delete Page", selected = false, onClick = {
-                        val ref = pages.getOrNull(safeActiveIndex) ?: return@GlassChip
+                        if (pages.isEmpty()) return@GlassChip
+                        pushUndo()
                         pages.removeAt(safeActiveIndex)
-                        // Let GC collect unreferenced thumb safely after frame completes
                         activeIndex = safeActiveIndex.coerceAtMost((pages.size - 1).coerceAtLeast(0))
                     })
                 }
-                GlassChip(
-                    label = "Export Organized PDF (${pages.count { it.selected }} kept)",
-                    selected = pages.any { it.selected },
-                    onClick = {
-                        val kept = pages.filter { it.selected }
-                        if (kept.isEmpty()) { onToast("Keep at least one page"); return@GlassChip }
-                        if (isBusy) return@GlassChip
-                        scope.launch {
-                            onBusyChange(true)
-                            try {
-                                val bytes = PdfSuiteProcessor.buildPdf(kept)
-                                saveResult(resolvedName("Croply_Organized", "pdf"), "application/pdf", bytes)
-                            } catch (ce: CancellationException) { throw ce }
-                            catch (t: Throwable) { onToast("Export failed: ${t.message ?: "unknown"}") }
-                            finally { onBusyChange(false) }
-                        }
-                    },
-                )
+                ScrollablePillRow {
+                    GlassChip(label = "Keep All", selected = false, onClick = {
+                        pushUndo()
+                        for (i in pages.indices) pages[i] = pages[i].copy(selected = true)
+                    })
+                    GlassChip(label = "Drop Even", selected = false, onClick = {
+                        pushUndo()
+                        for (i in pages.indices) pages[i] = pages[i].copy(selected = (i + 1) % 2 == 1)
+                    })
+                    GlassChip(label = "Drop Odd", selected = false, onClick = {
+                        pushUndo()
+                        for (i in pages.indices) pages[i] = pages[i].copy(selected = (i + 1) % 2 == 0)
+                    })
+                }
+                GlassChip(label = "Export Organized PDF (${pages.count { it.selected }} kept)", selected = pages.any { it.selected }, onClick = {
+                    if (isBusy) return@GlassChip
+                    val kept = pages.filter { it.selected }
+                    if (kept.isEmpty()) { onToast("Keep at least one page"); return@GlassChip }
+                    scope.launch {
+                        onBusyChange(true)
+                        try {
+                            val bytes = PdfSuiteProcessor.buildPdf(kept)
+                            saveResult(resolvedName("Croply_Organized", "pdf"), "application/pdf", bytes)
+                        } catch (ce: CancellationException) { throw ce }
+                        catch (t: Throwable) { onToast("Export failed: ${t.message ?: "unknown"}") }
+                        finally { onBusyChange(false) }
+                    }
+                })
             }
 
             "pdf_rotate" -> {
                 ScrollablePillRow {
                     GlassChip(label = "This -90°", selected = false, onClick = {
                         val ref = pages.getOrNull(safeActiveIndex) ?: return@GlassChip
+                        pushUndo()
                         pages[safeActiveIndex] = ref.copy(rotationDeg = (ref.rotationDeg + 270) % 360)
                     })
                     GlassChip(label = "This +90°", selected = false, onClick = {
                         val ref = pages.getOrNull(safeActiveIndex) ?: return@GlassChip
+                        pushUndo()
                         pages[safeActiveIndex] = ref.copy(rotationDeg = (ref.rotationDeg + 90) % 360)
                     })
                     GlassChip(label = "This 180°", selected = false, onClick = {
                         val ref = pages.getOrNull(safeActiveIndex) ?: return@GlassChip
+                        pushUndo()
                         pages[safeActiveIndex] = ref.copy(rotationDeg = (ref.rotationDeg + 180) % 360)
                     })
                     GlassChip(label = "All +90°", selected = false, onClick = {
+                        pushUndo()
                         for (i in pages.indices) pages[i] = pages[i].copy(rotationDeg = (pages[i].rotationDeg + 90) % 360)
                     })
                 }
-                GlassChip(
-                    label = "Export Rotated PDF",
-                    selected = pages.isNotEmpty(),
-                    onClick = {
-                        if (pages.isEmpty()) { onToast("Add a PDF first"); return@GlassChip }
-                        if (isBusy) return@GlassChip
-                        scope.launch {
-                            onBusyChange(true)
-                            try {
-                                val bytes = PdfSuiteProcessor.buildPdf(pages.toList())
-                                saveResult(resolvedName("Croply_Rotated", "pdf"), "application/pdf", bytes)
-                            } catch (ce: CancellationException) { throw ce }
-                            catch (t: Throwable) { onToast("Rotate failed: ${t.message ?: "unknown"}") }
-                            finally { onBusyChange(false) }
-                        }
-                    },
-                )
-            }
-
-            "pdf_remove_pages" -> {
-                ScrollablePillRow {
-                    GlassChip(label = "Keep All", selected = false, onClick = {
-                        for (i in pages.indices) pages[i] = pages[i].copy(selected = true)
-                    })
-                    GlassChip(label = "Drop Current", selected = false, onClick = {
-                        val ref = pages.getOrNull(safeActiveIndex) ?: return@GlassChip
-                        pages[safeActiveIndex] = ref.copy(selected = !ref.selected)
-                    })
-                    GlassChip(label = "Drop Even", selected = false, onClick = {
-                        for (i in pages.indices) pages[i] = pages[i].copy(selected = (i + 1) % 2 == 1)
-                    })
-                    GlassChip(label = "Drop Odd", selected = false, onClick = {
-                        for (i in pages.indices) pages[i] = pages[i].copy(selected = (i + 1) % 2 == 0)
-                    })
-                }
-                Text("Tap Keep/Drop under any thumbnail above.", fontSize = 11.sp, color = palette.secondaryInk)
-                GlassChip(
-                    label = "Export Without Removed (${pages.count { it.selected }} left)",
-                    selected = pages.any { it.selected },
-                    onClick = {
-                        val kept = pages.filter { it.selected }
-                        if (kept.isEmpty()) { onToast("At least one page must remain"); return@GlassChip }
-                        if (isBusy) return@GlassChip
-                        scope.launch {
-                            onBusyChange(true)
-                            try {
-                                val bytes = PdfSuiteProcessor.buildPdf(kept)
-                                saveResult(resolvedName("Croply_Trimmed", "pdf"), "application/pdf", bytes)
-                            } catch (ce: CancellationException) { throw ce }
-                            catch (t: Throwable) { onToast("Export failed: ${t.message ?: "unknown"}") }
-                            finally { onBusyChange(false) }
-                        }
-                    },
-                )
+                GlassChip(label = "Export Rotated PDF", selected = pages.isNotEmpty(), onClick = {
+                    if (isBusy || pages.isEmpty()) return@GlassChip
+                    scope.launch {
+                        onBusyChange(true)
+                        try {
+                            val bytes = PdfSuiteProcessor.buildPdf(resolvedScopePages())
+                            saveResult(resolvedName("Croply_Rotated", "pdf"), "application/pdf", bytes)
+                        } catch (ce: CancellationException) { throw ce }
+                        catch (t: Throwable) { onToast("Rotate failed: ${t.message ?: "unknown"}") }
+                        finally { onBusyChange(false) }
+                    }
+                })
             }
 
             "pdf_extract_pages" -> {
-                OutlinedTextField(
-                    value = rangeText,
-                    onValueChange = { rangeText = it },
-                    label = { Text("Pages to extract (e.g. 2, 4-6)", fontSize = 12.sp) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                GlassChip(
-                    label = "Export Extracted PDF",
-                    selected = pages.isNotEmpty(),
-                    onClick = {
-                        if (pages.isEmpty()) { onToast("Add a PDF first"); return@GlassChip }
-                        val toExtract = if (rangeText.isNotBlank()) {
-                            PdfSuiteProcessor.parsePageRanges(rangeText, pages.size).map { pages[it] }
-                        } else {
-                            pages.filter { it.selected }
-                        }
-                        if (toExtract.isEmpty()) { onToast("No pages selected to extract"); return@GlassChip }
+                // Absorbs PDF to Images: save 1 page directly as PNG/JPEG, or multiple as ZIP
+                ScrollablePillRow {
+                    GlassChip(label = "JPEG", selected = exportAsJpeg, onClick = { exportAsJpeg = true })
+                    GlassChip(label = "PNG", selected = !exportAsJpeg, onClick = { exportAsJpeg = false })
+                    listOf(1200, 1600, 2200).forEach { edge ->
+                        GlassChip(label = "${edge}px", selected = imgExportEdge == edge, onClick = { imgExportEdge = edge })
+                    }
+                }
+                ScrollablePillRow {
+                    GlassChip(label = "Export as PDF", selected = pages.isNotEmpty(), onClick = {
                         if (isBusy) return@GlassChip
+                        val target = resolvedScopePages()
+                        if (target.isEmpty()) { onToast("No pages selected"); return@GlassChip }
                         scope.launch {
                             onBusyChange(true)
                             try {
-                                val bytes = PdfSuiteProcessor.buildPdf(toExtract)
+                                val bytes = PdfSuiteProcessor.buildPdf(target)
                                 saveResult(resolvedName("Croply_Extracted", "pdf"), "application/pdf", bytes)
                             } catch (ce: CancellationException) { throw ce }
                             catch (t: Throwable) { onToast("Extract failed: ${t.message ?: "unknown"}") }
                             finally { onBusyChange(false) }
                         }
-                    },
-                )
+                    })
+                    GlassChip(label = "Save as Image${if (exportAsJpeg) " (JPEG)" else " (PNG)"}", selected = false, onClick = {
+                        if (isBusy) return@GlassChip
+                        val target = resolvedScopePages()
+                        if (target.isEmpty()) { onToast("No pages selected"); return@GlassChip }
+                        scope.launch {
+                            onBusyChange(true)
+                            try {
+                                if (target.size == 1) {
+                                    val bmp = PdfSuiteProcessor.renderPage(target.first(), maxEdge = imgExportEdge, forPrint = true)
+                                    try {
+                                        val baos = ByteArrayOutputStream()
+                                        val fmt = if (exportAsJpeg) Bitmap.CompressFormat.JPEG else Bitmap.CompressFormat.PNG
+                                        bmp.compress(fmt, if (exportAsJpeg) 92 else 100, baos)
+                                        val ext = if (exportAsJpeg) "jpg" else "png"
+                                        val mime = if (exportAsJpeg) "image/jpeg" else "image/png"
+                                        saveResult(resolvedName("Croply_PdfPage", ext), mime, baos.toByteArray())
+                                    } finally {
+                                        if (!bmp.isRecycled) bmp.recycle()
+                                    }
+                                } else {
+                                    val zip = PdfSuiteProcessor.exportPagesAsImageZip(target, asJpeg = exportAsJpeg, maxEdge = imgExportEdge)
+                                    saveResult(resolvedName("Croply_PdfImages", "zip"), "application/zip", zip)
+                                }
+                            } catch (ce: CancellationException) { throw ce }
+                            catch (t: Throwable) { onToast("Image export failed: ${t.message ?: "unknown"}") }
+                            finally { onBusyChange(false) }
+                        }
+                    })
+                }
             }
 
             "pdf_compress" -> {
-                Text("Compression preset", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.primaryInk)
                 ScrollablePillRow {
                     PdfCompressLevel.entries.forEach { lvl ->
                         GlassChip(label = lvl.label, selected = compressLevel == lvl, onClick = { compressLevel = lvl })
                     }
                 }
-                Text("Max edge: ${compressLevel.maxEdge}px · Offline raster rebuild", fontSize = 11.sp, color = palette.secondaryInk)
-                GlassChip(
-                    label = "Export Compressed PDF",
-                    selected = pages.isNotEmpty(),
-                    onClick = {
-                        if (pages.isEmpty()) { onToast("Add a PDF first"); return@GlassChip }
-                        if (isBusy) return@GlassChip
-                        scope.launch {
-                            onBusyChange(true)
-                            try {
-                                val bytes = PdfSuiteProcessor.buildPdf(pages.toList(), maxEdge = compressLevel.maxEdge, jpegQuality = compressLevel.jpegQuality, forPrint = false)
-                                saveResult(resolvedName("Croply_Compressed", "pdf"), "application/pdf", bytes)
-                            } catch (ce: CancellationException) { throw ce }
-                            catch (t: Throwable) { onToast("Compress failed: ${t.message ?: "unknown"}") }
-                            finally { onBusyChange(false) }
-                        }
-                    },
-                )
+                GlassChip(label = "Export Compressed PDF", selected = pages.isNotEmpty(), onClick = {
+                    if (isBusy) return@GlassChip
+                    val target = resolvedScopePages()
+                    if (target.isEmpty()) { onToast("Add a PDF first"); return@GlassChip }
+                    scope.launch {
+                        onBusyChange(true)
+                        try {
+                            val bytes = PdfSuiteProcessor.buildPdf(target, maxEdge = compressLevel.maxEdge, jpegQuality = compressLevel.jpegQuality, forPrint = false)
+                            saveResult(resolvedName("Croply_Compressed", "pdf"), "application/pdf", bytes)
+                        } catch (ce: CancellationException) { throw ce }
+                        catch (t: Throwable) { onToast("Compress failed: ${t.message ?: "unknown"}") }
+                        finally { onBusyChange(false) }
+                    }
+                })
             }
 
             "pdf_grayscale" -> {
@@ -933,135 +1243,28 @@ internal fun ColumnScope.PdfSuiteWorkspace(
                     GlassChip(label = "Grayscale", selected = grayscaleEnabled, onClick = { grayscaleEnabled = !grayscaleEnabled })
                     GlassChip(label = "Invert Preview", selected = invertColors, onClick = { invertColors = !invertColors })
                 }
-                GlassChip(
-                    label = "Export Grayscale PDF",
-                    selected = pages.isNotEmpty(),
-                    onClick = {
-                        if (pages.isEmpty()) { onToast("Add a PDF first"); return@GlassChip }
-                        if (isBusy) return@GlassChip
-                        scope.launch {
-                            onBusyChange(true)
-                            try {
-                                val bytes = PdfSuiteProcessor.buildPdf(pages.toList(), grayscale = true)
-                                saveResult(resolvedName("Croply_Grayscale", "pdf"), "application/pdf", bytes)
-                            } catch (ce: CancellationException) { throw ce }
-                            catch (t: Throwable) { onToast("Export failed: ${t.message ?: "unknown"}") }
-                            finally { onBusyChange(false) }
-                        }
-                    },
-                )
-            }
-
-            "pdf_to_images" -> {
-                ScrollablePillRow {
-                    GlassChip(label = "JPEG (Compact)", selected = exportAsJpeg, onClick = { exportAsJpeg = true })
-                    GlassChip(label = "PNG (Lossless)", selected = !exportAsJpeg, onClick = { exportAsJpeg = false })
-                }
-                ScrollablePillRow {
-                    listOf(1200, 1600, 2200).forEach { edge ->
-                        GlassChip(label = "${edge}px", selected = imgExportEdge == edge, onClick = { imgExportEdge = edge })
+                GlassChip(label = "Export Grayscale PDF", selected = pages.isNotEmpty(), onClick = {
+                    if (isBusy) return@GlassChip
+                    val target = resolvedScopePages()
+                    if (target.isEmpty()) { onToast("Add a PDF first"); return@GlassChip }
+                    scope.launch {
+                        onBusyChange(true)
+                        try {
+                            val bytes = PdfSuiteProcessor.buildPdf(target, grayscale = true)
+                            saveResult(resolvedName("Croply_Grayscale", "pdf"), "application/pdf", bytes)
+                        } catch (ce: CancellationException) { throw ce }
+                        catch (t: Throwable) { onToast("Export failed: ${t.message ?: "unknown"}") }
+                        finally { onBusyChange(false) }
                     }
-                }
-                GlassChip(
-                    label = "Export Images ZIP (${pages.size} pages)",
-                    selected = pages.isNotEmpty(),
-                    onClick = {
-                        if (pages.isEmpty()) { onToast("Add a PDF first"); return@GlassChip }
-                        if (isBusy) return@GlassChip
-                        scope.launch {
-                            onBusyChange(true)
-                            try {
-                                val zip = PdfSuiteProcessor.exportPagesAsImageZip(pages.toList(), asJpeg = exportAsJpeg, maxEdge = imgExportEdge)
-                                saveResult(resolvedName("Croply_PdfImages", "zip"), "application/zip", zip)
-                            } catch (ce: CancellationException) { throw ce }
-                            catch (t: Throwable) { onToast("Export failed: ${t.message ?: "unknown"}") }
-                            finally { onBusyChange(false) }
-                        }
-                    },
-                )
-            }
-
-            "img_to_pdf" -> {
-                ScrollablePillRow {
-                    GlassChip(
-                        label = "Pick Images (${pickedImages.size})",
-                        selected = true,
-                        onClick = { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                    )
-                    if (pickedImages.isNotEmpty()) {
-                        GlassChip(
-                            label = "Clear",
-                            selected = false,
-                            onClick = {
-                                pickedImages.clear()
-                            },
-                        )
-                    }
-                }
-                if (pickedImages.isNotEmpty()) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        itemsIndexed(pickedImages) { idx, bmp ->
-                            val imgThumb = remember(bmp) { bmp.asImageBitmap() }
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Image(
-                                    bitmap = imgThumb,
-                                    contentDescription = "Photo ${idx + 1}",
-                                    modifier = Modifier.size(64.dp).clip(RoundedCornerShape(8.dp)),
-                                    contentScale = ContentScale.Crop,
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text("‹", fontSize = 14.sp, color = palette.primaryInk, modifier = Modifier.clickable {
-                                        if (idx > 0) {
-                                            val item = pickedImages.removeAt(idx)
-                                            pickedImages.add(idx - 1, item)
-                                        }
-                                    })
-                                    Text("×", fontSize = 14.sp, color = Color(0xFFE53935), modifier = Modifier.clickable {
-                                        pickedImages.removeAt(idx)
-                                    })
-                                    Text("›", fontSize = 14.sp, color = palette.primaryInk, modifier = Modifier.clickable {
-                                        if (idx < pickedImages.lastIndex) {
-                                            val item = pickedImages.removeAt(idx)
-                                            pickedImages.add(idx + 1, item)
-                                        }
-                                    })
-                                }
-                            }
-                        }
-                    }
-                }
-                ScrollablePillRow {
-                    PdfPageSizePreset.entries.forEach { preset ->
-                        GlassChip(label = preset.label, selected = pagePreset == preset, onClick = { pagePreset = preset })
-                    }
-                }
-                Text("Margin: ${marginMm.toInt()} mm", fontSize = 12.sp, color = palette.primaryInk)
-                Slider(value = marginMm, onValueChange = { marginMm = it }, valueRange = 0f..24f)
-                GlassChip(
-                    label = "Export Images as PDF (${pickedImages.size})",
-                    selected = pickedImages.isNotEmpty(),
-                    onClick = {
-                        if (pickedImages.isEmpty()) { onToast("Pick at least one image first"); return@GlassChip }
-                        if (isBusy) return@GlassChip
-                        scope.launch {
-                            onBusyChange(true)
-                            try {
-                                val bytes = PdfSuiteProcessor.imagesToPdf(pickedImages.toList(), pagePreset, marginMm)
-                                saveResult(resolvedName("Croply_ImagesToPdf", "pdf"), "application/pdf", bytes)
-                            } catch (ce: CancellationException) { throw ce }
-                            catch (t: Throwable) { onToast("Export failed: ${t.message ?: "unknown"}") }
-                            finally { onBusyChange(false) }
-                        }
-                    },
-                )
+                })
             }
 
             "pdf_sign" -> {
-                Text("Draw your signature below", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.primaryInk)
+                Text("Draw your signature — live preview appears directly on the PDF page above.", fontSize = 11.sp, color = palette.secondaryInk)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(120.dp)
+                        .height(115.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(Color.White)
                         .border(1.dp, palette.edgeHighlight, RoundedCornerShape(12.dp))
@@ -1073,6 +1276,7 @@ internal fun ColumnScope.PdfSuiteWorkspace(
                                 onDrag = { change, _ -> change.consume(); sigActivePts.add(change.position) },
                                 onDragEnd = {
                                     if (sigActivePts.size >= 2) {
+                                        pushUndo()
                                         sigStrokes.add(SigStroke(sigActivePts.toList(), sigColor, sigThickness))
                                     }
                                     sigActivePts.clear()
@@ -1084,7 +1288,7 @@ internal fun ColumnScope.PdfSuiteWorkspace(
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         sigStrokes.forEach { st ->
                             if (st.points.size >= 2) {
-                                val path = androidx.compose.ui.graphics.Path().apply {
+                                val path = Path().apply {
                                     moveTo(st.points.first().x, st.points.first().y)
                                     for (i in 1 until st.points.size) lineTo(st.points[i].x, st.points[i].y)
                                 }
@@ -1092,7 +1296,7 @@ internal fun ColumnScope.PdfSuiteWorkspace(
                             }
                         }
                         if (sigActivePts.size >= 2) {
-                            val path = androidx.compose.ui.graphics.Path().apply {
+                            val path = Path().apply {
                                 moveTo(sigActivePts.first().x, sigActivePts.first().y)
                                 for (i in 1 until sigActivePts.size) lineTo(sigActivePts[i].x, sigActivePts[i].y)
                             }
@@ -1104,294 +1308,191 @@ internal fun ColumnScope.PdfSuiteWorkspace(
                     GlassChip(label = "Navy", selected = sigColor == AndroidColor.rgb(20, 40, 120), onClick = { sigColor = AndroidColor.rgb(20, 40, 120) })
                     GlassChip(label = "Black", selected = sigColor == AndroidColor.BLACK, onClick = { sigColor = AndroidColor.BLACK })
                     GlassChip(label = "Red", selected = sigColor == AndroidColor.rgb(180, 30, 30), onClick = { sigColor = AndroidColor.rgb(180, 30, 30) })
-                    GlassChip(label = "Clear", selected = false, onClick = { sigStrokes.clear() })
-                    GlassChip(label = if (sigAllPages) "All Pages" else "This Page", selected = sigAllPages, onClick = { sigAllPages = !sigAllPages })
+                    GlassChip(label = "Clear", selected = false, onClick = { pushUndo(); sigStrokes.clear() })
                 }
                 Text("X: ${(sigNormX * 100).toInt()}%  ·  Y: ${(sigNormY * 100).toInt()}%  ·  Size: ${(sigScale * 100).toInt()}%", fontSize = 11.sp, color = palette.secondaryInk)
-                Slider(value = sigNormX, onValueChange = { sigNormX = it }, valueRange = 0.1f..0.9f)
-                Slider(value = sigNormY, onValueChange = { sigNormY = it }, valueRange = 0.1f..0.9f)
-                Slider(value = sigScale, onValueChange = { sigScale = it }, valueRange = 0.12f..0.6f)
-                GlassChip(
-                    label = "Export Signed PDF",
-                    selected = pages.isNotEmpty() && sigStrokes.isNotEmpty(),
-                    onClick = {
-                        if (pages.isEmpty()) { onToast("Add a PDF first"); return@GlassChip }
-                        val sigBmp = renderSignatureBitmap()
-                        if (sigBmp == null) { onToast("Draw a signature first"); return@GlassChip }
-                        if (isBusy) return@GlassChip
-                        scope.launch {
-                            onBusyChange(true)
-                            try {
-                                val bytes = PdfSuiteProcessor.buildPdf(
-                                    pages = pages.toList(),
-                                    signatureBitmap = sigBmp,
-                                    signaturePageIndex = if (sigAllPages) -1 else safeActiveIndex,
-                                    signatureNormX = sigNormX,
-                                    signatureNormY = sigNormY,
-                                    signatureScale = sigScale,
-                                )
-                                saveResult(resolvedName("Croply_Signed", "pdf"), "application/pdf", bytes)
-                            } catch (ce: CancellationException) { throw ce }
-                            catch (t: Throwable) { onToast("Sign failed: ${t.message ?: "unknown"}") }
-                            finally {
-                                if (!sigBmp.isRecycled) sigBmp.recycle()
-                                onBusyChange(false)
-                            }
+                Slider(value = sigNormX, onValueChange = { sigNormX = it }, valueRange = 0.08f..0.92f)
+                Slider(value = sigNormY, onValueChange = { sigNormY = it }, valueRange = 0.08f..0.92f)
+                Slider(value = sigScale, onValueChange = { sigScale = it }, valueRange = 0.12f..0.65f)
+                GlassChip(label = "Export Signed PDF", selected = pages.isNotEmpty() && sigStrokes.isNotEmpty(), onClick = {
+                    if (isBusy) return@GlassChip
+                    val target = resolvedScopePages()
+                    val sigBmp = renderSignatureBitmap()
+                    if (target.isEmpty() || sigBmp == null) { onToast("Add a PDF and draw a signature first"); return@GlassChip }
+                    scope.launch {
+                        onBusyChange(true)
+                        try {
+                            val bytes = PdfSuiteProcessor.buildPdf(
+                                pages = target,
+                                signatureBitmap = sigBmp,
+                                signaturePageIndex = -1,
+                                signatureNormX = sigNormX,
+                                signatureNormY = sigNormY,
+                                signatureScale = sigScale,
+                            )
+                            saveResult(resolvedName("Croply_Signed", "pdf"), "application/pdf", bytes)
+                        } catch (ce: CancellationException) { throw ce }
+                        catch (t: Throwable) { onToast("Sign failed: ${t.message ?: "unknown"}") }
+                        finally {
+                            if (!sigBmp.isRecycled) sigBmp.recycle()
+                            onBusyChange(false)
                         }
-                    },
-                )
+                    }
+                })
             }
 
             "pdf_watermark" -> {
-                OutlinedTextField(
-                    value = wmText,
-                    onValueChange = { wmText = it },
-                    label = { Text("Watermark text", fontSize = 12.sp) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                OutlinedTextField(value = wmText, onValueChange = { wmText = it }, label = { Text("Watermark text", fontSize = 12.sp) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 ScrollablePillRow {
                     GlassChip(label = "Diagonal", selected = wmDiagonal, onClick = { wmDiagonal = !wmDiagonal })
                     GlassChip(label = "Tiled", selected = wmTiled, onClick = { wmTiled = !wmTiled })
                     GlassChip(label = "Gray", selected = wmColor == AndroidColor.rgb(120, 120, 130), onClick = { wmColor = AndroidColor.rgb(120, 120, 130) })
                     GlassChip(label = "Red", selected = wmColor == AndroidColor.rgb(190, 40, 40), onClick = { wmColor = AndroidColor.rgb(190, 40, 40) })
                     GlassChip(label = "Blue", selected = wmColor == AndroidColor.rgb(30, 80, 180), onClick = { wmColor = AndroidColor.rgb(30, 80, 180) })
+                    GlassChip(label = "Black", selected = wmColor == AndroidColor.BLACK, onClick = { wmColor = AndroidColor.BLACK })
                 }
-                Text("Opacity: ${(wmAlpha * 100).toInt()}%", fontSize = 11.sp, color = palette.secondaryInk)
+                Text("Opacity: ${(wmAlpha * 100).toInt()}%  ·  Scale: ${String.format("%.1f", wmScale)}×", fontSize = 11.sp, color = palette.secondaryInk)
                 Slider(value = wmAlpha, onValueChange = { wmAlpha = it }, valueRange = 0.08f..0.75f)
-                Text("Size: ${String.format("%.1f", wmScale)}×", fontSize = 11.sp, color = palette.secondaryInk)
                 Slider(value = wmScale, onValueChange = { wmScale = it }, valueRange = 0.5f..1.9f)
-                GlassChip(
-                    label = "Export Watermarked PDF",
-                    selected = pages.isNotEmpty() && wmText.isNotBlank(),
-                    onClick = {
-                        if (pages.isEmpty()) { onToast("Add a PDF first"); return@GlassChip }
-                        if (wmText.isBlank()) { onToast("Enter watermark text"); return@GlassChip }
-                        if (isBusy) return@GlassChip
-                        scope.launch {
-                            onBusyChange(true)
-                            try {
-                                val bytes = PdfSuiteProcessor.buildPdf(
-                                    pages = pages.toList(),
-                                    watermark = PdfWatermarkConfig(wmText, wmColor, wmAlpha, wmScale, wmTiled, wmDiagonal),
-                                )
-                                saveResult(resolvedName("Croply_Watermarked", "pdf"), "application/pdf", bytes)
-                            } catch (ce: CancellationException) { throw ce }
-                            catch (t: Throwable) { onToast("Watermark failed: ${t.message ?: "unknown"}") }
-                            finally { onBusyChange(false) }
-                        }
-                    },
-                )
+                GlassChip(label = "Export Watermarked PDF", selected = pages.isNotEmpty() && wmText.isNotBlank(), onClick = {
+                    if (isBusy) return@GlassChip
+                    val target = resolvedScopePages()
+                    if (target.isEmpty() || wmText.isBlank()) { onToast("Add a PDF and enter watermark text"); return@GlassChip }
+                    scope.launch {
+                        onBusyChange(true)
+                        try {
+                            val bytes = PdfSuiteProcessor.buildPdf(target, watermark = PdfWatermarkConfig(wmText, wmColor, wmAlpha, wmScale, wmTiled, wmDiagonal))
+                            saveResult(resolvedName("Croply_Watermarked", "pdf"), "application/pdf", bytes)
+                        } catch (ce: CancellationException) { throw ce }
+                        catch (t: Throwable) { onToast("Watermark failed: ${t.message ?: "unknown"}") }
+                        finally { onBusyChange(false) }
+                    }
+                })
             }
 
             "pdf_page_numbers" -> {
-                OutlinedTextField(
-                    value = numFormat,
-                    onValueChange = { numFormat = it },
-                    label = { Text("Format ({n} = page, {total} = count)", fontSize = 12.sp) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = headerText,
-                    onValueChange = { headerText = it },
-                    label = { Text("Header text (optional)", fontSize = 12.sp) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = footerText,
-                    onValueChange = { footerText = it },
-                    label = { Text("Footer text (optional)", fontSize = 12.sp) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                OutlinedTextField(value = numFormat, onValueChange = { numFormat = it }, label = { Text("Format ({n} = page, {total} = count)", fontSize = 12.sp) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = headerText, onValueChange = { headerText = it }, label = { Text("Header text (optional)", fontSize = 12.sp) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = footerText, onValueChange = { footerText = it }, label = { Text("Footer text (optional)", fontSize = 12.sp) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 ScrollablePillRow {
                     PdfNumberPosition.entries.forEach { pos ->
                         GlassChip(label = pos.label, selected = numPosition == pos, onClick = { numPosition = pos })
                     }
                 }
                 Text("Font size: ${numFontPt.toInt()} pt", fontSize = 11.sp, color = palette.secondaryInk)
-                Slider(value = numFontPt, onValueChange = { numFontPt = it }, valueRange = 8f..20f)
-                GlassChip(
-                    label = "Export Numbered PDF",
-                    selected = pages.isNotEmpty(),
-                    onClick = {
-                        if (pages.isEmpty()) { onToast("Add a PDF first"); return@GlassChip }
-                        if (isBusy) return@GlassChip
-                        scope.launch {
-                            onBusyChange(true)
-                            try {
-                                val bytes = PdfSuiteProcessor.buildPdf(
-                                    pages = pages.toList(),
-                                    numbering = PdfPageNumberConfig(numFormat, headerText, footerText, numPosition, numFontPt),
-                                )
-                                saveResult(resolvedName("Croply_Numbered", "pdf"), "application/pdf", bytes)
-                            } catch (ce: CancellationException) { throw ce }
-                            catch (t: Throwable) { onToast("Export failed: ${t.message ?: "unknown"}") }
-                            finally { onBusyChange(false) }
-                        }
-                    },
-                )
+                Slider(value = numFontPt, onValueChange = { numFontPt = it }, valueRange = 8f..22f)
+                GlassChip(label = "Export Numbered PDF", selected = pages.isNotEmpty(), onClick = {
+                    if (isBusy) return@GlassChip
+                    val target = resolvedScopePages()
+                    if (target.isEmpty()) { onToast("Add a PDF first"); return@GlassChip }
+                    scope.launch {
+                        onBusyChange(true)
+                        try {
+                            val bytes = PdfSuiteProcessor.buildPdf(target, numbering = PdfPageNumberConfig(numFormat, headerText, footerText, numPosition, numFontPt))
+                            saveResult(resolvedName("Croply_Numbered", "pdf"), "application/pdf", bytes)
+                        } catch (ce: CancellationException) { throw ce }
+                        catch (t: Throwable) { onToast("Export failed: ${t.message ?: "unknown"}") }
+                        finally { onBusyChange(false) }
+                    }
+                })
             }
 
             "pdf_crop" -> {
                 Text("Left: ${(cropLeft * 100).toInt()}%  ·  Top: ${(cropTop * 100).toInt()}%", fontSize = 11.sp, color = palette.secondaryInk)
-                Slider(value = cropLeft, onValueChange = { cropLeft = it }, valueRange = 0f..0.4f)
-                Slider(value = cropTop, onValueChange = { cropTop = it }, valueRange = 0f..0.4f)
+                Slider(value = cropLeft, onValueChange = { cropLeft = it }, valueRange = 0f..0.47f)
+                Slider(value = cropTop, onValueChange = { cropTop = it }, valueRange = 0f..0.47f)
                 Text("Right: ${(cropRight * 100).toInt()}%  ·  Bottom: ${(cropBottom * 100).toInt()}%", fontSize = 11.sp, color = palette.secondaryInk)
-                Slider(value = cropRight, onValueChange = { cropRight = it }, valueRange = 0f..0.4f)
-                Slider(value = cropBottom, onValueChange = { cropBottom = it }, valueRange = 0f..0.4f)
+                Slider(value = cropRight, onValueChange = { cropRight = it }, valueRange = 0f..0.47f)
+                Slider(value = cropBottom, onValueChange = { cropBottom = it }, valueRange = 0f..0.47f)
                 ScrollablePillRow {
-                    GlassChip(label = "Reset Crop", selected = false, onClick = {
-                        cropLeft = 0f; cropTop = 0f; cropRight = 0f; cropBottom = 0f
+                    GlassChip(label = "Reset Crop", selected = false, onClick = { cropLeft = 0f; cropTop = 0f; cropRight = 0f; cropBottom = 0f })
+                    GlassChip(label = "Export Cropped PDF", selected = pages.isNotEmpty(), onClick = {
+                        if (isBusy) return@GlassChip
+                        val target = resolvedScopePages()
+                        if (target.isEmpty()) { onToast("Add a PDF first"); return@GlassChip }
+                        scope.launch {
+                            onBusyChange(true)
+                            try {
+                                val bytes = PdfSuiteProcessor.buildPdf(target, crop = PdfCropMargins(cropLeft, cropTop, cropRight, cropBottom))
+                                saveResult(resolvedName("Croply_Cropped", "pdf"), "application/pdf", bytes)
+                            } catch (ce: CancellationException) { throw ce }
+                            catch (t: Throwable) { onToast("Crop failed: ${t.message ?: "unknown"}") }
+                            finally { onBusyChange(false) }
+                        }
                     })
-                    GlassChip(
-                        label = "Export Cropped PDF",
-                        selected = pages.isNotEmpty(),
-                        onClick = {
-                            if (pages.isEmpty()) { onToast("Add a PDF first"); return@GlassChip }
-                            if (isBusy) return@GlassChip
-                            scope.launch {
-                                onBusyChange(true)
-                                try {
-                                    val bytes = PdfSuiteProcessor.buildPdf(
-                                        pages = pages.toList(),
-                                        crop = PdfCropMargins(cropLeft, cropTop, cropRight, cropBottom),
-                                    )
-                                    saveResult(resolvedName("Croply_Cropped", "pdf"), "application/pdf", bytes)
-                                } catch (ce: CancellationException) { throw ce }
-                                catch (t: Throwable) { onToast("Crop failed: ${t.message ?: "unknown"}") }
-                                finally { onBusyChange(false) }
-                            }
-                        },
-                    )
                 }
             }
 
             "pdf_redact" -> {
-                Text(
-                    "Drag directly across the PDF page preview above to draw permanent black redaction boxes (${redactionBoxes.size} box(es)).",
-                    fontSize = 12.sp,
-                    color = palette.secondaryInk,
-                )
+                Text("Drag directly across the PDF page above to burn permanent black redaction boxes (${redactionBoxes.size}).", fontSize = 12.sp, color = palette.secondaryInk)
                 ScrollablePillRow {
                     GlassChip(label = "Undo Box", selected = false, onClick = {
-                        if (redactionBoxes.isNotEmpty()) redactionBoxes.removeAt(redactionBoxes.lastIndex)
+                        if (redactionBoxes.isNotEmpty()) { pushUndo(); redactionBoxes.removeAt(redactionBoxes.lastIndex) }
                     })
-                    GlassChip(label = "Clear Boxes", selected = false, onClick = { redactionBoxes.clear() })
-                    GlassChip(label = if (redactAllPages) "All Pages" else "This Page", selected = redactAllPages, onClick = { redactAllPages = !redactAllPages })
+                    GlassChip(label = "Clear Boxes", selected = false, onClick = { pushUndo(); redactionBoxes.clear() })
                 }
-                GlassChip(
-                    label = "Export Redacted PDF",
-                    selected = pages.isNotEmpty() && redactionBoxes.isNotEmpty(),
-                    onClick = {
-                        if (pages.isEmpty()) { onToast("Add a PDF first"); return@GlassChip }
-                        if (redactionBoxes.isEmpty()) { onToast("Draw at least one redaction box"); return@GlassChip }
-                        if (isBusy) return@GlassChip
-                        scope.launch {
-                            onBusyChange(true)
-                            try {
-                                val bytes = PdfSuiteProcessor.buildPdf(
-                                    pages = pages.toList(),
-                                    redactionRectsNorm = redactionBoxes.toList(),
-                                    redactionPageIndex = if (redactAllPages) -1 else safeActiveIndex,
-                                )
-                                saveResult(resolvedName("Croply_Redacted", "pdf"), "application/pdf", bytes)
-                            } catch (ce: CancellationException) { throw ce }
-                            catch (t: Throwable) { onToast("Redact failed: ${t.message ?: "unknown"}") }
-                            finally { onBusyChange(false) }
-                        }
-                    },
-                )
+                GlassChip(label = "Export Redacted PDF", selected = pages.isNotEmpty() && redactionBoxes.isNotEmpty(), onClick = {
+                    if (isBusy) return@GlassChip
+                    val target = resolvedScopePages()
+                    if (target.isEmpty() || redactionBoxes.isEmpty()) { onToast("Add a PDF and draw a redaction box"); return@GlassChip }
+                    scope.launch {
+                        onBusyChange(true)
+                        try {
+                            val bytes = PdfSuiteProcessor.buildPdf(target, redactionRectsNorm = redactionBoxes.toList(), redactionPageIndex = -1)
+                            saveResult(resolvedName("Croply_Redacted", "pdf"), "application/pdf", bytes)
+                        } catch (ce: CancellationException) { throw ce }
+                        catch (t: Throwable) { onToast("Redact failed: ${t.message ?: "unknown"}") }
+                        finally { onBusyChange(false) }
+                    }
+                })
             }
 
             "pdf_ocr" -> {
                 ScrollablePillRow {
-                    GlassChip(
-                        label = if (ocrRunning) "Scanning..." else "OCR This Page",
-                        selected = pages.isNotEmpty(),
-                        onClick = {
-                            val ref = currentRef ?: run { onToast("Add a PDF first"); return@GlassChip }
-                            if (ocrRunning || isBusy) return@GlassChip
-                            scope.launch {
-                                ocrRunning = true
-                                val engine = OcrEngine()
-                                try {
-                                    val bmp = PdfSuiteProcessor.renderPage(ref, maxEdge = 1600, forPrint = true)
+                    GlassChip(label = if (ocrRunning) "Scanning..." else "OCR Scope Pages", selected = pages.isNotEmpty(), onClick = {
+                        if (ocrRunning || isBusy) return@GlassChip
+                        val target = resolvedScopePages()
+                        if (target.isEmpty()) { onToast("Add a PDF first"); return@GlassChip }
+                        scope.launch {
+                            ocrRunning = true
+                            val engine = OcrEngine()
+                            try {
+                                val sb = StringBuilder()
+                                target.forEachIndexed { idx, ref ->
+                                    coroutineContext.ensureActive()
+                                    val bmp = PdfSuiteProcessor.renderPage(ref, maxEdge = 1500, forPrint = true)
                                     try {
                                         val res = engine.recognize(bmp)
-                                        ocrText = res.fullText.ifBlank { "(No text detected on this page)" }
+                                        if (idx > 0) sb.append("\n\n")
+                                        sb.append("--- Page ${idx + 1} ---\n")
+                                        sb.append(res.fullText.ifBlank { "(No text detected)" })
                                     } finally {
                                         if (!bmp.isRecycled) bmp.recycle()
                                     }
-                                } catch (ce: CancellationException) { throw ce }
-                                catch (t: Throwable) { onToast("OCR failed: ${t.message ?: "unknown"}") }
-                                finally {
-                                    engine.close()
-                                    ocrRunning = false
                                 }
-                            }
-                        },
-                    )
-                    GlassChip(
-                        label = "OCR All Pages",
-                        selected = false,
-                        onClick = {
-                            if (pages.isEmpty()) { onToast("Add a PDF first"); return@GlassChip }
-                            if (ocrRunning || isBusy) return@GlassChip
-                            scope.launch {
-                                ocrRunning = true
-                                val engine = OcrEngine()
-                                try {
-                                    val sb = StringBuilder()
-                                    pages.forEachIndexed { idx, ref ->
-                                        coroutineContext.ensureActive()
-                                        val bmp = PdfSuiteProcessor.renderPage(ref, maxEdge = 1400, forPrint = true)
-                                        try {
-                                            val res = engine.recognize(bmp)
-                                            if (idx > 0) sb.append("\n\n")
-                                            sb.append("--- Page ${idx + 1} ---\n")
-                                            sb.append(res.fullText.ifBlank { "(No text detected)" })
-                                        } finally {
-                                            if (!bmp.isRecycled) bmp.recycle()
-                                        }
-                                    }
-                                    ocrText = sb.toString()
-                                } catch (ce: CancellationException) { throw ce }
-                                catch (t: Throwable) { onToast("OCR failed: ${t.message ?: "unknown"}") }
-                                finally {
-                                    engine.close()
-                                    ocrRunning = false
-                                }
-                            }
-                        },
-                    )
+                                ocrText = sb.toString()
+                            } catch (ce: CancellationException) { throw ce }
+                            catch (t: Throwable) { onToast("OCR failed: ${t.message ?: "unknown"}") }
+                            finally { engine.close(); ocrRunning = false }
+                        }
+                    })
                     if (ocrText.isNotBlank()) {
-                        GlassChip(
-                            label = "Copy Text",
-                            selected = false,
-                            onClick = {
-                                val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                cm?.setPrimaryClip(ClipData.newPlainText("PDF OCR", ocrText))
-                                onToast("Copied OCR text to clipboard")
-                            },
-                        )
-                        GlassChip(
-                            label = "Save .txt",
-                            selected = false,
-                            onClick = {
-                                scope.launch {
-                                    onBusyChange(true)
-                                    try {
-                                        val bytes = ocrText.toByteArray(Charsets.UTF_8)
-                                        saveResult(resolvedName("Croply_PdfOcr", "txt"), "text/plain", bytes)
-                                    } catch (ce: CancellationException) { throw ce }
-                                    catch (t: Throwable) { onToast("Save failed: ${t.message ?: "unknown"}") }
-                                    finally { onBusyChange(false) }
-                                }
-                            },
-                        )
+                        GlassChip(label = "Copy Text", selected = false, onClick = {
+                            val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            cm?.setPrimaryClip(ClipData.newPlainText("PDF OCR", ocrText))
+                            onToast("Copied OCR text to clipboard")
+                        })
+                        GlassChip(label = "Save .txt", selected = false, onClick = {
+                            if (isBusy) return@GlassChip
+                            scope.launch {
+                                onBusyChange(true)
+                                try {
+                                    saveResult(resolvedName("Croply_PdfOcr", "txt"), "text/plain", ocrText.toByteArray(Charsets.UTF_8))
+                                } catch (ce: CancellationException) { throw ce }
+                                catch (t: Throwable) { onToast("Save failed: ${t.message ?: "unknown"}") }
+                                finally { onBusyChange(false) }
+                            }
+                        })
                     }
                 }
                 if (ocrText.isNotBlank()) {
@@ -1401,45 +1502,25 @@ internal fun ColumnScope.PdfSuiteWorkspace(
                 }
             }
 
-            "pdf_viewer" -> {
-                ScrollablePillRow {
-                    GlassChip(label = "Night Invert", selected = invertColors, onClick = { invertColors = !invertColors })
-                    GlassChip(label = "Grayscale", selected = grayscaleEnabled, onClick = { grayscaleEnabled = !grayscaleEnabled })
-                }
-                Text(
-                    "Pinch with two fingers or drag the slider above to zoom up to 4×. Completely offline.",
-                    fontSize = 12.sp,
-                    color = palette.secondaryInk,
-                )
-            }
-
             "pdf_repair" -> {
-                Text(
-                    "Rebuilds and re-normalizes damaged, malformed, or bloated PDFs cleanly into a fresh standard PDF offline.",
-                    fontSize = 12.sp,
-                    color = palette.secondaryInk,
-                )
                 ScrollablePillRow {
                     GlassChip(label = "High DPI (1800px)", selected = repairHighRes, onClick = { repairHighRes = true })
                     GlassChip(label = "Balanced (1400px)", selected = !repairHighRes, onClick = { repairHighRes = false })
                 }
-                GlassChip(
-                    label = "Repair & Export PDF",
-                    selected = pages.isNotEmpty(),
-                    onClick = {
-                        if (pages.isEmpty()) { onToast("Add a PDF first"); return@GlassChip }
-                        if (isBusy) return@GlassChip
-                        scope.launch {
-                            onBusyChange(true)
-                            try {
-                                val bytes = PdfSuiteProcessor.buildPdf(pages.toList(), maxEdge = if (repairHighRes) 1800 else 1400)
-                                saveResult(resolvedName("Croply_Repaired", "pdf"), "application/pdf", bytes)
-                            } catch (ce: CancellationException) { throw ce }
-                            catch (t: Throwable) { onToast("Repair failed: ${t.message ?: "unknown"}") }
-                            finally { onBusyChange(false) }
-                        }
-                    },
-                )
+                GlassChip(label = "Repair & Export PDF", selected = pages.isNotEmpty(), onClick = {
+                    if (isBusy) return@GlassChip
+                    val target = resolvedScopePages()
+                    if (target.isEmpty()) { onToast("Add a PDF first"); return@GlassChip }
+                    scope.launch {
+                        onBusyChange(true)
+                        try {
+                            val bytes = PdfSuiteProcessor.buildPdf(target, maxEdge = if (repairHighRes) 1800 else 1400)
+                            saveResult(resolvedName("Croply_Repaired", "pdf"), "application/pdf", bytes)
+                        } catch (ce: CancellationException) { throw ce }
+                        catch (t: Throwable) { onToast("Repair failed: ${t.message ?: "unknown"}") }
+                        finally { onBusyChange(false) }
+                    }
+                })
             }
         }
     }

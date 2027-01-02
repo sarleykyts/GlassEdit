@@ -47,6 +47,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.Image
@@ -217,6 +218,7 @@ fun GlassEditAppRoot(
     onThemeChange: (GlassThemeMode) -> Unit,
     initialToolId: String? = null,
     sharedImageUris: List<Uri> = emptyList(),
+    sharedPdfUri: Uri? = null,
     onConsumeLaunchIntent: () -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -229,12 +231,22 @@ fun GlassEditAppRoot(
 
     // Double-back-to-exit state on Desk Home Screen
     var lastBackPressMs by remember { mutableLongStateOf(0L) }
+    var activeToolkitTab by rememberSaveable { mutableIntStateOf(-1) }
     var homeToast by remember { mutableStateOf<String?>(null) }
 
-    // Handle Home Screen shortcuts & incoming Share-to-Croply image intents
-    LaunchedEffect(initialToolId, sharedImageUris) {
-        if (!initialToolId.isNullOrBlank()) {
-            val found = ToolCatalog.all.firstOrNull { it.id == initialToolId }
+    var activeSharedPdfUri by remember { mutableStateOf<Uri?>(null) }
+
+    // Handle Home Screen shortcuts, Open-With PDFs & Share-to-Croply intents
+    LaunchedEffect(initialToolId, sharedImageUris, sharedPdfUri) {
+        if (sharedPdfUri != null) {
+            val found = (ToolCatalog.all + ToolCatalog.pdfTools).firstOrNull { it.id == "pdf_viewer" }
+            if (found != null) {
+                activeSharedPdfUri = sharedPdfUri
+                route = AppRoute.Tool(found)
+            }
+            onConsumeLaunchIntent()
+        } else if (!initialToolId.isNullOrBlank()) {
+            val found = (ToolCatalog.all + ToolCatalog.pdfTools).firstOrNull { it.id == initialToolId }
             if (found != null) {
                 route = AppRoute.Tool(found)
             }
@@ -317,12 +329,16 @@ fun GlassEditAppRoot(
         when (current) {
             AppRoute.Desk -> {
                 BackHandler(enabled = true) {
-                    val now = System.currentTimeMillis()
-                    if (now - lastBackPressMs < 2000L) {
-                        (context as? Activity)?.finish()
+                    if (activeToolkitTab != -1) {
+                        activeToolkitTab = -1
                     } else {
-                        lastBackPressMs = now
-                        homeToast = "Swipe back again to exit"
+                        val now = System.currentTimeMillis()
+                        if (now - lastBackPressMs < 2000L) {
+                            (context as? Activity)?.finish()
+                        } else {
+                            lastBackPressMs = now
+                            homeToast = "Swipe back again to exit"
+                        }
                     }
                 }
 
@@ -330,9 +346,12 @@ fun GlassEditAppRoot(
                     DeskScreen(
                         recentFiles = emptyList(),
                         recentToolIds = recentToolIds,
+                        activeToolkitTab = activeToolkitTab,
+                        onToolkitTabChange = { activeToolkitTab = it },
                         onOpenTool = { tool ->
                             recentToolIds.remove(tool.id)
                             recentToolIds.add(0, tool.id)
+                            activeToolkitTab = if (tool.id in ToolCatalog.pdfTools.map { it.id }) 1 else 0
                             route = AppRoute.Tool(tool)
                         },
                         onOpenRecentFile = { _ -> },
@@ -2255,6 +2274,8 @@ fun GlassEditAppRoot(
                             isBusy = isBusy,
                             onBusyChange = { isBusy = it },
                             onToast = { toast = it },
+                            initialPdfUri = activeSharedPdfUri,
+                            onConsumeInitialPdfUri = { activeSharedPdfUri = null },
                         )
                     } else if (tool.id == "pdf_toolkit") {
                         PdfToolkitWorkspace(
@@ -3769,20 +3790,25 @@ fun GlassEditAppRoot(
                                     previewBitmap?.let { memeSrc ->
                                         var memeTopText by remember { mutableStateOf("") }
                                         var memeBotText by remember { mutableStateOf("") }
+                                        var memeBarStyle by remember { mutableStateOf(true) }
                                         GlassCard(modifier = Modifier.fillMaxWidth()) {
-                                            Text("Meme & Caption Bars", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.primaryInk)
+                                            Text("Meme & Caption Styles", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.primaryInk)
+                                            ScrollablePillRow {
+                                                GlassChip("Caption Bars", memeBarStyle, { memeBarStyle = true })
+                                                GlassChip("Classic Overlay", !memeBarStyle, { memeBarStyle = false })
+                                            }
                                             OutlinedTextField(value = memeTopText, onValueChange = { memeTopText = it.take(60) }, label = { Text("Top caption") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                                             OutlinedTextField(value = memeBotText, onValueChange = { memeBotText = it.take(60) }, label = { Text("Bottom caption") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                                             Spacer(Modifier.height(6.dp))
                                             GlassPill(
-                                                text = "Apply Meme Bars",
+                                                text = if (memeBarStyle) "Apply Meme Bars" else "Apply Classic Meme",
                                                 accented = true,
                                                 enabled = !isBusy && (memeTopText.isNotBlank() || memeBotText.isNotBlank()),
                                                 onClick = {
                                                     scope.launch {
                                                         isBusy = true
                                                         try {
-                                                            val resBmp = CreativeStudioProcessors.applyMemeCaption(memeSrc, memeTopText, memeBotText, barMode = true)
+                                                            val resBmp = CreativeStudioProcessors.applyMemeCaption(memeSrc, memeTopText, memeBotText, barMode = memeBarStyle)
                                                             workingBitmap = resBmp
                                                             previewBitmap = resBmp
                                                             toast = "Meme caption applied!"

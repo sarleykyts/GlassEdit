@@ -71,6 +71,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import com.glassedit.app.processing.utility.RecipeStore
+import com.glassedit.app.processing.utility.SavedRecipePreset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenu
@@ -86,6 +87,8 @@ import androidx.compose.material.icons.rounded.Collections
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Assignment
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.PhotoLibrary
@@ -129,6 +132,8 @@ import com.glassedit.domain.model.ToolDescriptor
 fun DeskScreen(
     recentFiles: List<ImageItem>,
     recentToolIds: List<String>,
+    activeToolkitTab: Int,
+    onToolkitTabChange: (Int) -> Unit,
     onOpenTool: (ToolDescriptor) -> Unit,
     onOpenRecentFile: (ImageItem) -> Unit,
     onOpenSettings: () -> Unit,
@@ -156,7 +161,9 @@ fun DeskScreen(
                 ) {
                     val ctx = LocalContext.current
                     var recipesExpanded by remember { mutableStateOf(false) }
-                    val recipes = remember(recipesExpanded) { if (recipesExpanded) RecipeStore.loadAll(ctx.applicationContext) else emptyList() }
+                    var showRecipeDialog by remember { mutableStateOf(false) }
+                    var activeRecipe by remember { mutableStateOf<SavedRecipePreset?>(null) }
+                    val recipes = remember(recipesExpanded, showRecipeDialog) { if (recipesExpanded) RecipeStore.loadAll(ctx.applicationContext) else emptyList() }
                     Box {
                         GlassCircle(onClick = { recipesExpanded = true }) {
                             Icon(
@@ -192,11 +199,28 @@ fun DeskScreen(
                                     },
                                     onClick = {
                                         recipesExpanded = false
-                                        val target = ToolCatalog.all.firstOrNull { it.id == if (r.targetSizeKb > 0) "compress" else "photocopier" }
-                                        if (target != null) onOpenTool(target)
+                                        activeRecipe = r
+                                        showRecipeDialog = true
                                     },
                                 )
                             }
+                            DropdownMenuItem(
+                                text = {
+                                    Text("+ New Custom Recipe", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = palette.accentSky)
+                                },
+                                onClick = {
+                                    recipesExpanded = false
+                                    activeRecipe = null
+                                    showRecipeDialog = true
+                                },
+                            )
+                        }
+                        if (showRecipeDialog) {
+                            RecipeRunnerDialog(
+                                initialRecipe = activeRecipe,
+                                onDismiss = { showRecipeDialog = false },
+                                onSavedToast = { /* toast handled inside dialog status */ },
+                            )
                         }
                     }
                     GlassCircle(onClick = onOpenSettings) {
@@ -235,8 +259,6 @@ fun DeskScreen(
             Spacer(Modifier.height(10.dp))
 
             // -1 = Two-card Hub, 0 = Image Toolkit grid, 1 = PDF Toolkit grid
-            var activeToolkitTab by rememberSaveable { mutableIntStateOf(-1) }
-
             if (activeToolkitTab == -1) {
                 Row(
                     modifier = Modifier
@@ -249,7 +271,7 @@ fun DeskScreen(
                         countLabel = "${ToolCatalog.all.size} tools",
                         sampleTools = "Compress, Adjust, Filters, Curves, Crop, Rotate, Collage, Layers, Draw, Meme, Photocopier, OCR, Background Removal, Watermark, Retouch & more…",
                         icon = Icons.Rounded.PhotoLibrary,
-                        onClick = { activeToolkitTab = 0 },
+                        onClick = { onToolkitTabChange(0) },
                         modifier = Modifier.weight(1f),
                     )
                     ToolkitHubCard(
@@ -257,7 +279,7 @@ fun DeskScreen(
                         countLabel = "${ToolCatalog.pdfTools.size} tools",
                         sampleTools = "Merge, Split, Organize, Rotate, Remove Pages, Compress, Grayscale, Sign, Watermark, Page Numbers, Crop, Redact, OCR, Viewer, Repair & more…",
                         icon = Icons.Rounded.PictureAsPdf,
-                        onClick = { activeToolkitTab = 1 },
+                        onClick = { onToolkitTabChange(1) },
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -270,7 +292,7 @@ fun DeskScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    GlassCircle(onClick = { activeToolkitTab = -1 }) {
+                    GlassCircle(onClick = { onToolkitTabChange(-1) }) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = "Back to toolkits",
@@ -474,5 +496,9 @@ private fun toolIconFor(id: String): ImageVector = when (id) {
     "pdf_ocr" -> Icons.Rounded.DocumentScanner
     "pdf_viewer" -> Icons.Rounded.Visibility
     "pdf_repair" -> Icons.Rounded.Build
+    "pdf_convert" -> Icons.Rounded.SwapHoriz
+    "pdf_protect" -> Icons.Rounded.Lock
+    "pdf_forms" -> Icons.Rounded.Assignment
+    "img_forms" -> Icons.Rounded.Assignment
     else -> Icons.Rounded.Image
 }

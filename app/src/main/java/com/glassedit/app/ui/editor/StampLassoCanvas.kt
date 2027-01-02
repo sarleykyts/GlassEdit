@@ -207,6 +207,7 @@ fun StampLassoCanvas(
                 focusYNorm = loupeY,
                 visible = loupeVisible && outlineMode,
                 magnification = 3.0f,
+                overlayPointsNorm = lassoPoints.toList(),
                 modifier = Modifier.fillMaxSize(),
             )
         }
